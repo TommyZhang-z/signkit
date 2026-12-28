@@ -1,0 +1,23 @@
+.env*
+output
+.playwright-cli
+.convex
+.git
+public/pdf/
+
+# Local signing material, document exports and credentials
+*.pdf
+*.PDF
+* - audit.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.log
+*.har
+*.bundle
+*.env
+.envrc
+.dev.vars*
+secrets/
+private/

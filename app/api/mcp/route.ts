@@ -1,0 +1,198 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { z } from "zod";
+import * as b from "@/lib/backend";
+export const maxDuration = 60;
+async function result(action: () => Promise<unknown>) {
+  try {
+    return {
+      content: [
+        { type: "text" as const, text: JSON.stringify(await action()) },
+      ],
+    };
+  } catch (e) {
+    return {
+      isError: true,
+      content: [{ type: "text" as const, text: b.message(e) }],
+    };
+  }
+}
+function server() {
+  const m = new McpServer({ name: "signkit", version: "0.1.0" });
+  const id = b.idSchema;
+  const readOnly = { readOnlyHint: true };
+  m.registerTool(
+    "list_documents",
+    {
+      description:
+        "List up to 250 recent PDF requests. pending with a past expires timestamp is expired. Times are epoch milliseconds.",
+      inputSchema: {},
+      annotations: readOnly,
+    },
+    () =>
+      result(async () =>
+        (await b.list()).map(({ _id, title, state, updated, expires }) => ({
+          id: _id,
+          title,
+          state,
+          updated,
+          expires,
+        })),
+      ),
+  );
+  m.registerTool(
+    "get_document",
+    {
+      description:
+        "Read a document, signature positions, recipient and audit trail. No signing link.",
+      inputSchema: { id },
+      annotations: readOnly,
+    },
+    ({ id }) => result(async () => b.summary(await b.get(id))),
+  );
+  m.registerTool(
+    "create_upload",
+    {
+      description:
+        "Get a temporary upload URL. HTTP POST the raw PDF bytes (up to 20 MB, Content-Type application/pdf), then pass storageId from the JSON response to create_draft.",
+      inputSchema: {},
+    },
+    () => result(async () => ({ url: await b.uploadUrl() })),
+  );
+  m.registerTool(
+    "create_draft",
+    {
+      description:
+        "Create a private draft from an uploaded PDF. Does not send mail.",
+      inputSchema: { title: b.titleSchema, storageId: id },
+    },
+    (a) =>
+      result(async () =>
+        b.summary(await b.get(await b.create(a.title, a.storageId))),
+      ),
+  );
+  m.registerTool(
+    "prepare_draft",
+    {
+      description:
+        "Set one recipient and all signature boxes on a draft. page starts at 1. x,y are the top left on the displayed page. x,y,w,h are fractions of page width and height. version is the latest updated timestamp.",
+      inputSchema: { id, version: z.number(), ...b.recipientSchema.shape },
+    },
+    ({ id, version, ...data }) =>
+      result(async () => b.summary(await b.prepare(id, data, false, version))),
+  );
+  m.registerTool(
+    "request_signature",
+    {
+      description:
+        "Activate a prepared draft after sender approval. sendEmail=true sends a real Resend email. The private URL grants signing access. Never sign for anyone.",
+      inputSchema: {
+        id,
+        version: z.number(),
+        sendEmail: z.boolean(),
+        confirmed: z.literal(true),
+      },
+    },
+    (a) =>
+      result(async () => {
+        if (a.sendEmail && !(await b.emailReady()))
+          return {
+            error: "Email unavailable. Configure Resend or choose link only.",
+          };
+        const d = await b.prepare(a.id, await b.get(a.id), true, a.version);
+        let email = "not requested";
+        if (a.sendEmail) {
+          try {
+            await b.mail(d);
+            email = "accepted";
+          } catch (e) {
+            email = b.message(e);
+          }
+        }
+        return { url: b.link(d), expires: d.expires, email };
+      }),
+  );
+  m.registerTool(
+    "signing_link",
+    {
+      description:
+        "Return the private bearer URL for a pending request. Only share with the intended recipient.",
+      inputSchema: { id },
+      annotations: readOnly,
+    },
+    (a) => result(async () => ({ url: b.link(await b.get(a.id)) })),
+  );
+  m.registerTool(
+    "send_reminder",
+    {
+      description:
+        "Send a real email invitation for an active request. Ask the sender before sending.",
+      inputSchema: { id, confirmed: z.literal(true) },
+    },
+    (a) =>
+      result(async () => {
+        await b.mail(await b.get(a.id));
+        return { accepted: true };
+      }),
+  );
+  m.registerTool(
+    "revoke_request",
+    {
+      description:
+        "Permanently revoke a pending signing link after confirmation.",
+      inputSchema: { id, confirmed: z.literal(true) },
+      annotations: { destructiveHint: true },
+    },
+    (a) =>
+      result(async () => {
+        if ((await b.get(a.id)).state !== "pending") return { revoked: false };
+        await b.cancel(a.id);
+        return { revoked: true };
+      }),
+  );
+  m.registerTool(
+    "download_signed_pdf",
+    {
+      description:
+        "Get the authenticated download endpoint for a completed document. HTTP POST JSON {id} using the same Authorization header and Content-Type application/json.",
+      inputSchema: { id },
+      annotations: readOnly,
+    },
+    (a) =>
+      result(async () => {
+        const doc = await b.get(a.id);
+        return doc.signed
+          ? {
+              url: b.env("APP_URL") + "/api/download",
+              id: a.id,
+              sha256: doc.signedHash,
+            }
+          : { error: "Not completed" };
+      }),
+  );
+  return m;
+}
+export async function POST(req: Request) {
+  if (
+    req.headers.has("origin") &&
+    req.headers.get("origin") !== b.env("APP_URL")
+  )
+    return new Response(null, { status: 403 });
+  if (
+    !b.matches(
+      req.headers.get("authorization") || "",
+      "Bearer " + b.env("SIGNKIT_MCP_KEY"),
+    )
+  )
+    return new Response("Unauthorized", {
+      status: 401,
+      headers: { "WWW-Authenticate": "Bearer" },
+    });
+  const m = server();
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+  });
+  await m.connect(transport);
+  return transport.handleRequest(req);
+}

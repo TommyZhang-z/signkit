@@ -1,0 +1,40 @@
+{
+  "name": "signkit",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "postinstall": "node scripts/pdf-assets.mjs",
+    "test": "tsx --test tests/*.test.ts",
+    "secrets": "node scripts/convex-secrets.mjs",
+    "check": "node --env-file=.env.local scripts/check.mjs",
+    "test:flow": "node --env-file=.env.local scripts/flow.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^6.0.1",
+    "@fontsource/caveat": "^6.0.1",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "convex": "^1.52.0",
+    "lucide-react": "^1.96.0",
+    "next": "^16.5.3",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sharp": "^0.35.6",
+    "signature_pad": "^5.1.11",
+    "standardwebhooks": "^1.4.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  }
+}
