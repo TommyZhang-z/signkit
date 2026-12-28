@@ -4,7 +4,7 @@ This guide connects a sender to {{ORIGIN}}. Recipients only need their invitatio
 
 ## Chat attachments
 
-Check whether this conversation has SignKit MCP tools. If available, use get_usage. For chat files, never run the CLI or ask for a local file path. Use create_draft_from_files with real file handles or create_upload_session for a private browser upload. Keep the sessionId and check get_upload_status after the sender returns. Inspect signature positions with get_document_preview. If no tools are available, connect a supported MCP client first. Installing a local CLI cannot grant a chat access to its file library.
+Check whether this conversation has SignKit MCP tools. If available, use get_usage. For chat files, never run the CLI or ask for a local file path. Use create_draft_from_files with real file handles or show_signkit for in-chat file selection. Only use create_upload_session when the user requests a browser link. Keep the sessionId and check get_upload_status after the sender returns. Inspect signature positions with get_document_preview. If no tools are available, connect a supported MCP client first. Installing a local CLI cannot grant a chat access to its file library.
 
 ## Install first, sign in later
 
@@ -50,7 +50,7 @@ Ask the operator for your private SignKit TXT. Check that its SIGNKIT_URL matche
 
 豆包工作桌面端可在「插件 · 技能 → 添加 → 新建自定义连接器」填写上面的地址，添加自定义请求头 Authorization，值为 Bearer 加空格和自己的密钥。保存后让它“只调用 SignKit 的 get_usage 查询用量”。其他版本请先确认有自定义 MCP 和请求头设置。不要把密钥发到对话里。
 
-Switch models within the connected client as usual. Each separate desktop app needs its own connection. Clients limited to built-in connectors or OAuth cannot use a bearer key directly. Connecting MCP does not grant filesystem access. Use create_draft_from_files for chat attachments when your client supplies file handles. If a file is inaccessible, use create_upload_session for a private link. Direct local file transfer requires binary HTTP support or the CLI below.
+Switch models within the connected client as usual. Each separate desktop app needs its own connection. Clients limited to built-in connectors or OAuth cannot use a bearer key directly. Connecting MCP does not grant filesystem access. Use create_draft_from_files for chat attachments when your client supplies file handles. If unavailable, use show_signkit in a client that renders MCP Apps. For local PDFs the installed bridge can offer import_local_pdf using the Mac picker or an operator-configured SIGNKIT_IMPORT_DIR.
 
 ## Desktop clients with local MCP commands (stdio)
 

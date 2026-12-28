@@ -1,6 +1,6 @@
 {
   "name": "signkit",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -16,7 +16,9 @@
     "predev": "node --env-file-if-exists=.env.local scripts/agent-assets.mjs",
     "prebuild": "node --env-file-if-exists=.env.local scripts/agent-assets.mjs",
     "test:cli": "node --env-file=.env.local scripts/cli-flow.mjs",
-    "test:envelope": "node --env-file=.env.local scripts/envelope-flow.mjs"
+    "test:envelope": "node --env-file=.env.local scripts/envelope-flow.mjs",
+    "test:chat": "node --env-file=.env.local --import tsx scripts/chat-flow.mjs",
+    "test:desktop": "node --env-file=.env.local --import tsx scripts/desktop-import.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.1",

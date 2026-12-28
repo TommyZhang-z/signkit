@@ -1,5 +1,10 @@
 # Release notes
 
+### 0.8.0
+
+- **Added** ChatGPT attachment picker, draft placement editor, local desktop PDF import and six MCP Events for Dot.
+- **Changed** Attachment failures return an error. Browser links require an explicit request.
+
 ### 2026-12-28
 
 - **Added** Agents can request an image of a specific PDF page to locate signature lines, including rotated pages.

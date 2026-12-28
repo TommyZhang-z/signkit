@@ -116,7 +116,7 @@ async function network(stage, url, options) {
           hint +
           "." +
           (stage === "PDF upload"
-            ? " Use create_upload_session via MCP for browser upload."
+            ? " Check upload network access before retrying."
             : ""),
       ),
       { stage, code },
@@ -203,6 +203,123 @@ function transport(origin, key) {
   };
   return { post, headers };
 }
+// Local-only tool. Never forward a local path or shell command to the remote server.
+function localTool() {
+  if (!process.env.SIGNKIT_IMPORT_DIR && process.platform !== "darwin") return;
+  return {
+    name: "import_local_pdf",
+    description:
+      "Import local PDF files into one private draft. On Mac omit filenames to let the sender select PDFs in the system picker. Filenames are accepted only for the operator-configured SIGNKIT_IMPORT_DIR. No email.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", minLength: 1, maxLength: 160 },
+        filenames: {
+          type: "array",
+          items: { type: "string" },
+          minItems: 1,
+          maxItems: 5,
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: {
+      destructiveHint: false,
+      openWorldHint: true,
+      readOnlyHint: false,
+    },
+  };
+}
+async function localFiles(options, origin) {
+  const { realpath } = await import("node:fs/promises");
+  const { isAbsolute, join } = await import("node:path");
+  const { filenames, title } = options;
+  check(
+    !Object.keys(options).some((k) => !["filenames", "title"].includes(k)) &&
+      (title === undefined ||
+        (typeof title === "string" && title.trim() && title.length <= 160)),
+    "Invalid local import.",
+  );
+  if (filenames !== undefined) {
+    const dir = process.env.SIGNKIT_IMPORT_DIR;
+    check(
+      dir &&
+        isAbsolute(dir) &&
+        Array.isArray(filenames) &&
+        filenames.length &&
+        filenames.length <= 5,
+      "No import directory.",
+    );
+    const root = await realpath(dir);
+    check(root !== "/", "Unsafe import directory.");
+    return filenames.map((name) => {
+      check(
+        typeof name === "string" &&
+          /^[^.\\/\x00-\x1f][^\\/\x00-\x1f]*\.pdf$/i.test(name),
+        "Use a PDF filename.",
+      );
+      return join(root, name);
+    });
+  }
+  check(process.platform === "darwin", "System picker unavailable.");
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const { stdout } = await promisify(execFile)(
+    "/usr/bin/osascript",
+    [
+      "-l",
+      "JavaScript",
+      "-e",
+      'function run(argv){const app=Application.currentApplication();app.includeStandardAdditions=true;const selected=app.chooseFile({withPrompt:"Upload PDFs to "+argv[0]+" as a private SignKit draft",ofType:["com.adobe.pdf"],multipleSelectionsAllowed:true});return JSON.stringify(selected.map(p=>p.toString()))}',
+      origin,
+    ],
+    { timeout: 120000 },
+  );
+  const paths = JSON.parse(stdout);
+  check(
+    Array.isArray(paths) &&
+      paths.length &&
+      paths.length <= 5 &&
+      paths.every((p) => isAbsolute(p) && /\.pdf$/i.test(p)),
+    "Choose 1–5 PDFs.",
+  );
+  return paths;
+}
+async function readLocal(paths) {
+  const { constants } = await import("node:fs");
+  const batch = [];
+  let remaining = 20 * 1024 ** 2;
+  for (const path of paths) {
+    const fd = await open(
+      path,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    try {
+      const info = await fd.stat();
+      check(
+        info.isFile() &&
+          info.nlink === 1 &&
+          info.size <= remaining &&
+          info.size >= 5,
+        "Invalid local PDF.",
+      );
+      const bytes = Buffer.alloc(info.size);
+      let offset = 0;
+      while (offset < bytes.length) {
+        const r = await fd.read(bytes, offset, bytes.length - offset, offset);
+        check(r.bytesRead, "File changed.");
+        offset += r.bytesRead;
+      }
+      check(bytes.subarray(0, 5).toString() === "%PDF-", "Invalid PDF.");
+      batch.push({ path, bytes });
+      remaining -= bytes.length;
+    } finally {
+      await fd.close();
+    }
+  }
+  return batch;
+}
+
 async function bridge(origin, file) {
   const fixed = file ? await fromFile(origin, file) : undefined;
   const { post } = transport(origin);
@@ -251,7 +368,47 @@ async function bridge(origin, file) {
           });
         continue;
       }
+      if (
+        request.method === "tools/call" &&
+        request.params?.name === "import_local_pdf"
+      ) {
+        if (request.id === undefined) continue;
+        const reply = (result) =>
+          send({ jsonrpc: "2.0", id: request.id, result });
+        try {
+          const options = request.params.arguments ?? {};
+          const paths = await localFiles(options, origin);
+          const batch = await readLocal(paths);
+          const doc = await create(
+            await connect(origin, key),
+            paths[0],
+            { title: options.title },
+            false,
+            batch,
+          );
+          reply({ content: [{ type: "text", text: JSON.stringify(doc) }] });
+        } catch {
+          reply({
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: "Local import cancelled or failed. Select 1–5 regular PDFs (20 MiB combined) in the Mac picker or use filenames in a configured import directory. Check draft status before retrying.",
+              },
+            ],
+          });
+        }
+        continue;
+      }
       const response = await post(request, key);
+      if (
+        request.method === "tools/list" &&
+        response?.result?.tools &&
+        !response.result.nextCursor &&
+        localTool()
+      ) {
+        response.result.tools.push(localTool());
+      }
       if (response) send(response);
     } catch (e) {
       if (request.id !== undefined)
@@ -327,7 +484,7 @@ async function connect(origin, key) {
           uploadTested: false,
           ...(uploadPreflight.status === "failed"
             ? {
-                next: "Use browser upload via MCP or check upload network access.",
+                next: "Check upload network access.",
               }
             : {}),
         };
@@ -428,7 +585,7 @@ function parseField(value) {
   );
   return { page, x, y, w, h };
 }
-async function create(client, path, values, prepare) {
+async function create(client, path, values, prepare, batch) {
   const { name, to } = values,
     fields = (values.field || []).map(parseField);
   if (prepare)
@@ -447,14 +604,18 @@ async function create(client, path, values, prepare) {
   check(paths.length <= 5, "Choose at most five PDFs.");
   const files = [];
   let total = 0;
-  for (const path of paths) {
-    const info = await stat(path);
-    total += info.size;
-    check(
-      info.isFile() && total <= 20 * 1024 ** 2,
-      "Choose a PDF of at most 20 MB.",
-    );
-    const bytes = await readFile(path);
+  for (const { path, bytes: provided } of batch ??
+    paths.map((path) => ({ path }))) {
+    let bytes = provided;
+    if (!bytes) {
+      const info = await stat(path);
+      total += info.size;
+      check(
+        info.isFile() && total <= 20 * 1024 ** 2,
+        "Choose a PDF of at most 20 MB.",
+      );
+      bytes = await readFile(path);
+    }
     check(bytes.subarray(0, 5).toString() === "%PDF-", "Choose a PDF.");
     const { url } = await client.call("create_upload");
     const target = new URL(url);

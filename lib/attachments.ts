@@ -10,7 +10,7 @@ export const nativeFiles = z
   .array(
     z.object({
       download_url: z.string(),
-      file_id: z.string(),
+      file_id: z.string().min(1),
       mime_type: z.string().optional(),
       file_name: z.string().optional(),
     }),
@@ -19,6 +19,8 @@ export const nativeFiles = z
   .max(5);
 
 export function fileTarget(input: string) {
+  if (!URL.canParse(input))
+    throw new AttachmentUnavailable("invalid_url: Reselect the PDF.");
   const url = new URL(input);
   const host = url.hostname;
   if (
@@ -31,7 +33,9 @@ export function fileTarget(input: string) {
       (domain) => host === domain || host.endsWith("." + domain),
     )
   )
-    throw new Error("Unsupported attachment host");
+    throw new AttachmentUnavailable(
+      "host_rejected: Unsupported attachment host.",
+    );
   return url;
 }
 // Pin the actual connection to the public address we checked. No redirects, cookies or bearer tokens.
@@ -62,7 +66,13 @@ async function readFile(input: string, remaining: number, deadline: number) {
           Number(res.headers["content-length"]) > remaining
         ) {
           res.destroy();
-          reject(new Error());
+          reject(
+            new AttachmentUnavailable(
+              res.statusCode === 200
+                ? "size_limit: Maximum 20 MiB combined."
+                : "download_http_" + res.statusCode + ": Reselect the PDF.",
+            ),
+          );
           return;
         }
         const chunks: Buffer[] = [];
@@ -70,7 +80,10 @@ async function readFile(input: string, remaining: number, deadline: number) {
         res.on("error", reject);
         res.on("data", (chunk: Buffer) => {
           size += chunk.length;
-          if (size > remaining) res.destroy(new Error());
+          if (size > remaining)
+            res.destroy(
+              new AttachmentUnavailable("size_limit: Maximum 20 MiB combined."),
+            );
           else chunks.push(chunk);
         });
         res.on("end", () => resolve(Buffer.concat(chunks)));
@@ -90,18 +103,27 @@ export async function importFiles(
   let remaining = MAX;
   const deadline = Date.now() + 30000;
   for (const [i, f] of files.entries()) {
-    if (Date.now() >= deadline) throw new AttachmentUnavailable();
+    if (Date.now() >= deadline)
+      throw new AttachmentUnavailable("timeout: Reselect the PDF.");
     const bytes = await readFile(f.download_url, remaining, deadline).catch(
-      () => {
+      (e) => {
+        if (e instanceof AttachmentUnavailable) throw e;
         throw new AttachmentUnavailable(
-          "Attachment unavailable. Use upload_in_browser for a private upload link. Do not ask for a local path.",
+          (e?.code === "ABORT_ERR" ? "timeout" : "download_failed") +
+            ": Reselect the PDF inside chat.",
         );
       },
     );
     remaining -= bytes.length;
     await inspect(bytes);
     inputs.push({
-      name: f.file_name?.split(/[\\/]/).pop() || "Document " + (i + 1) + ".pdf",
+      name:
+        f.file_name
+          ?.split(/[\\/]/)
+          .pop()
+          ?.replace(/[\x00-\x1f]/g, " ")
+          .trim()
+          .slice(0, 160) || "Document " + (i + 1) + ".pdf",
       bytes,
     });
   }

@@ -6,4 +6,9 @@ jobs.interval(
   { minutes: 15 },
   internal.cleanup.sweep,
 );
+jobs.interval(
+  "Clear expired subscriptions and recover interrupted deliveries",
+  { minutes: 5 },
+  internal.events.sweep,
+);
 export default jobs;

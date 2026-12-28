@@ -19,7 +19,9 @@ For desktop clients with local MCP commands only, use the **stdio** example at y
 
 ## Upload from chat and inspect pages
 
-Use `create_draft_from_files` when the client supplies file handles. If the download fails, a response with `sessionId` and `url` offers browser upload. With no handles, call `create_upload_session` directly. The older `upload_in_browser` name still works. Share the link privately. Each link lasts 15 minutes and is bound to the issuing account and agent credential. Only use the same key to check or cancel the session.
+Use `create_draft_from_files` when the client supplies file handles. If the reference is missing or expires, use `show_signkit` in a compatible chat to select PDFs from the library or device. Pass a draft ID to the same tool to inspect pages and adjust draft fields. See [ChatGPT and Dot](chatgpt.md).
+
+Use `create_upload_session` only when the sender explicitly requests a browser link. The older `upload_in_browser` name still works. Share the link privately. Each link lasts 15 minutes and is bound to the issuing account and agent credential. Only use the same key to check or cancel the session.
 
 ~~~json
 {"name":"create_upload_session","arguments":{"count":2}}
@@ -36,7 +38,7 @@ This returns the third page of the second original as an MCP image with width, h
 
 ## Optional local tooling
 
-For local PDF transfers, use an agent with binary HTTP support or a shell that can run the CLI. Setup works without an API key. Replace `sign.example.com` with your own instance.
+The installed stdio bridge offers `import_local_pdf` on macOS. Call it without filenames for the system picker. On any desktop you can opt into unattended access by setting `SIGNKIT_IMPORT_DIR` in the MCP server environment to a dedicated absolute folder. The tool accepts an ordered `filenames` array of up to five PDF basenames there. Anyone who controls the agent could import any PDF directly in that directory, so keep unrelated files elsewhere. Links and subdirectories are rejected. The remote MCP endpoint cannot read local paths. Setup works without an API key. Replace `sign.example.com` with your own instance.
 
 **Give your agent one instruction**
 

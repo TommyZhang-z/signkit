@@ -1,3 +1,4 @@
+import { emit } from "./events";
 import { internalMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { day, adjust } from "./access";
@@ -38,6 +39,8 @@ export const sweep = internalMutation({
       .withIndex("cleanup", (q) => q.gt("deleteAt", 0).lte("deleteAt", now))
       .take(batch);
     for (const doc of expired) {
+      if (doc.state === "pending" && doc.expires && doc.expires <= now)
+        await emit(ctx, doc, "envelope.overdue");
       for (const file of [
         doc.original,
         doc.signed,
@@ -79,6 +82,7 @@ export const sweep = internalMutation({
       )
       .take(batch);
     for (const doc of elapsed) {
+      await emit(ctx, doc, "envelope.overdue");
       if (doc.reserve)
         await adjust(ctx, doc.tenant ?? "owner", 0, -doc.reserve);
       await ctx.db.patch("documents", doc._id, {

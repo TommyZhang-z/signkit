@@ -1,0 +1,29 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "signkit",
+  "version": "0.8.0",
+  "description": "Prepare PDF signature requests, review placements in chat and monitor signing progress.",
+  "author": { "name": "SignKit" },
+  "homepage": "https://sign.wherestommy.at",
+  "license": "MIT",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "SignKit",
+        "shortDescription": "Prepare and track PDF signing",
+        "longDescription": "Import PDFs from chat, review signature fields, invite signers after approval and monitor envelope activity. Requires a SignKit workspace key.",
+        "developerName": "SignKit",
+        "category": "Productivity",
+        "capabilities": ["Interactive"],
+        "logo": "./assets/icon.svg",
+        "composerIcon": "./assets/icon.svg",
+        "brandColor": "#F65426",
+        "defaultPrompt": [
+          "Prepare a private draft from the attached PDF and show the signature page. Do not send it.",
+          "Open the SignKit PDF picker.",
+          "Show the status of my pending signature requests."
+        ]
+      }
+    }
+  }
+}

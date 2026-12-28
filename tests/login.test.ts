@@ -145,7 +145,11 @@ esac\n`,
         env,
       }),
     );
-    assert.equal((await client.listTools()).tools.length, 11);
+    const available = (await client.listTools()).tools.map((t) => t.name);
+    assert.deepEqual(
+      available,
+      process.platform === "darwin" ? [...names, "import_local_pdf"] : names,
+    );
     const before = calls;
     assert.ok((await usage()).isError);
     assert.equal(before, calls);

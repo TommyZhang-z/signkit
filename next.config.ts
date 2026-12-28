@@ -3,6 +3,7 @@ const config: NextConfig = {
   poweredByHeader: false,
   outputFileTracingIncludes: {
     "/api/mcp": [
+      "./lib/widget.html",
       "./node_modules/pdfjs-dist/legacy/build/pdf*.mjs",
       "./node_modules/pdfjs-dist/cmaps/*",
       "./node_modules/pdfjs-dist/standard_fonts/*",

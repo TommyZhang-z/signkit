@@ -228,18 +228,15 @@ try {
   console.log(
     "Concurrent signers, roles, independent PDFs, verified hashes, ZIP and standalone audit PDF OK.",
   );
-  const fallback = await call("create_draft_from_files", {
-    title: "Unavailable file",
-    files: [
-      { file_id: "test", download_url: "https://example.invalid/attachment" },
-    ],
-  });
-  assert.equal(fallback.status, "waiting");
-  const cancel = await call("cancel_upload_session", {
-    sessionId: fallback.sessionId,
-    confirmed: true,
-  });
-  assert.equal(cancel.status, "cancelled");
+  await assert.rejects(
+    call("create_draft_from_files", {
+      title: "Unavailable file",
+      files: [
+        { file_id: "test", download_url: "https://example.invalid/attachment" },
+      ],
+    }),
+    /host_rejected/,
+  );
   const { url, sessionId } = await call("create_upload_session", { count: 2 });
   const status = () => call("get_upload_status", { sessionId });
   assert.equal((await status()).status, "waiting");
@@ -278,7 +275,7 @@ try {
   );
   assert.equal((await transfer("create")).status, 400);
   console.log(
-    "Page image, native attachment fallback, cancellation and single-use browser session OK.",
+    "Page image, native attachment rejection and single-use browser session OK.",
   );
 } finally {
   await client.close();

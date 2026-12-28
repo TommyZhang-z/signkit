@@ -61,6 +61,32 @@ export const details = {
   fields: v.array(field),
 };
 export default defineSchema({
+  subscriptions: defineTable({
+    sid: v.string(),
+    tenant: v.string(),
+    parent: v.string(),
+    name: v.string(),
+    url: v.string(),
+    secret: v.string(),
+    previous: v.optional(v.string()),
+    rotateUntil: v.optional(v.number()),
+    verifiedAt: v.number(),
+    until: v.number(),
+    filter: v.optional(v.id("documents")),
+  })
+    .index("tenant", ["tenant"])
+    .index("sid", ["sid"])
+    .index("until", ["until"])
+    .index("rotation", ["rotateUntil"]),
+  eventOutbox: defineTable({
+    subscription: v.id("subscriptions"),
+    name: v.string(),
+    envelope: v.id("documents"),
+    recipient: v.optional(v.string()),
+    at: v.number(),
+    attempt: v.number(),
+    next: v.number(),
+  }).index("next", ["next"]),
   settings: defineTable({ days: v.number(), setup: v.boolean() }),
   accounts: defineTable({
     tenant: v.string(),

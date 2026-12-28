@@ -1,3 +1,4 @@
+import { emit } from "./events";
 import { v, ConvexError } from "convex/values";
 import {
   mutation,
@@ -212,6 +213,7 @@ export const prepare = mutation({
       (data.participants?.filter((p) => p.role === "signer").length ?? 1);
     if (activate && !(await adjust(ctx, tenant, 0, reserve)))
       throw new ConvexError(full);
+    if (activate) await emit(ctx, doc, "envelope.sent");
     await record(ctx, doc, activate ? "Signing link created" : "Draft saved", {
       ...data,
       participants: data.participants,
@@ -238,6 +240,7 @@ export const cancel = mutation({
       await ctx.db.delete(doc._id);
     } else if (doc.state === "pending") {
       await adjust(ctx, a.tenant, 0, -(doc.reserve ?? 0));
+      await emit(ctx, doc, "envelope.revoked");
       await record(ctx, doc, "Signing link revoked", {
         state: "void",
         reserve: undefined,
@@ -267,6 +270,7 @@ export const opened = mutation({
     if (doc.participants) {
       if (!p || p.viewedAt || p.role === "receiver") return;
       p.viewedAt = Date.now();
+      await emit(ctx, doc, "envelope.viewed", p.id);
       await record(
         ctx,
         doc,
@@ -274,8 +278,10 @@ export const opened = mutation({
         { participants: doc.participants, viewed: doc.viewed ?? p.viewedAt },
         p,
       );
-    } else if (!doc.viewed)
+    } else if (!doc.viewed) {
+      await emit(ctx, doc, "envelope.viewed");
       await record(ctx, doc, "Signing link opened", { viewed: Date.now() });
+    }
   },
 });
 export const finish = mutation({
@@ -407,6 +413,8 @@ export const finish = mutation({
       p,
       hashes,
     );
+    await emit(ctx, doc, "recipient.signed", p?.id);
+    if (complete) await emit(ctx, doc, "envelope.completed");
     if (complete && doc.autoMail) {
       let delay = 0;
       for (const person of doc.participants ?? [])

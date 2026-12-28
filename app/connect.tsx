@@ -171,7 +171,7 @@ export function AgentGuide({ origin }: { origin: string }) {
   const prompt =
     "Read " +
     origin +
-    "/install.md and connect SignKit via MCP for this client. Use the desktop installer only if supported. Stop after setup and show me how to sign in. Use MCP browser uploads for chat files.";
+    "/install.md and connect SignKit via MCP for this client. Use the desktop installer only if supported. Stop after setup and show me how to sign in. Use native MCP attachments for chat files.";
   const command =
     "npx --yes --prefer-online " + origin + "/signkit-latest.tgz setup";
   return (
@@ -202,8 +202,8 @@ export function AgentGuide({ origin }: { origin: string }) {
             {current === "Agent" ? (
               <>
                 <strong>Recommended.</strong> Ask your agent to connect SignKit.
-                For chat attachments, use MCP with a private browser upload link
-                when needed.
+                Attach PDFs directly in supported chats or choose files in the
+                SignKit panel.
               </>
             ) : (
               "Run in a terminal with Node.js 22.13 or newer. Choose Codex, Claude Code, Gemini CLI or all detected clients."
