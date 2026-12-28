@@ -30,10 +30,13 @@ export default function Upload() {
       {id ? (
         <>
           <p>
-            Return to your agent and share the draft ID. No invitations were
-            sent.
+            Return to your agent and say “Uploaded”. Your agent can look up this
+            draft automatically. No invitations were sent.
           </p>
-          <code>{id}</code>
+          <details>
+            <summary>Draft ID for older agents</summary>
+            <code>{id}</code>
+          </details>
         </>
       ) : target ? (
         <>

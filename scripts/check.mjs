@@ -38,7 +38,7 @@ const usage = {
   id: 2,
   params: { name: "get_usage", arguments: {} },
 };
-assert.equal((await (await rpc(list)).json()).result.tools.length, 14);
+assert.equal((await (await rpc(list)).json()).result.tools.length, 18);
 assert.equal((await rpc(list, "Bearer invalid")).status, 401);
 assert.equal((await rpc(usage)).status, 401);
 assert.equal((await rpc([list, usage])).status, 401);
@@ -60,14 +60,21 @@ try {
     }),
   );
   const tools = (await client.listTools()).tools;
-  assert.equal(tools.length, 14);
+  assert.equal(tools.length, 18);
+  for (const name of [
+    "get_document_preview",
+    "create_upload_session",
+    "get_upload_status",
+    "cancel_upload_session",
+  ])
+    assert.ok(tools.some((t) => t.name === name));
   const result = await client.callTool({
     name: "list_documents",
     arguments: {},
   });
   assert.ok(!result.isError);
   assert.equal(JSON.parse(result.content[0].text).length, items.length);
-  console.log("MCP handshake, 14 tools and list_documents OK.");
+  console.log("MCP handshake, 18 tools and list_documents OK.");
 } finally {
   await client.close();
 }

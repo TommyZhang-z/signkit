@@ -66,6 +66,34 @@ try {
   const draft = await call("create_draft", { title, files });
   assert.ok(!draft.attachments && !draft.original);
   const id = draft._id;
+  const preview = await client.callTool({
+    name: "get_document_preview",
+    arguments: { id, fileIndex: 1, page: 2, longEdge: 720 },
+  });
+  assert.ok(!preview.isError);
+  const [meta, image] = preview.content;
+  const info = JSON.parse(meta.text);
+  assert.equal(info.fileIndex, 1);
+  assert.equal(info.page, 2);
+  assert.equal(info.rotation, 90);
+  assert.equal(info.width, 720);
+  assert.equal(image.type, "image");
+  assert.equal(image.mimeType, "image/jpeg");
+  const actual = await sharp(Buffer.from(image.data, "base64")).metadata();
+  assert.equal(actual.width, info.width);
+  assert.equal(actual.height, info.height);
+  for (const args of [
+    { fileIndex: 2, page: 1 },
+    { fileIndex: 0, page: 3 },
+  ]) {
+    const result = await client.callTool({
+      name: "get_document_preview",
+      arguments: { id, ...args },
+    });
+    assert.ok(
+      result.isError && !result.content.some((c) => c.type === "image"),
+    );
+  }
   const participants = [
     "signer",
     "signer",
@@ -200,7 +228,21 @@ try {
   console.log(
     "Concurrent signers, roles, independent PDFs, verified hashes, ZIP and standalone audit PDF OK.",
   );
-  const { url } = await call("upload_in_browser", { count: 2 });
+  const fallback = await call("create_draft_from_files", {
+    title: "Unavailable file",
+    files: [
+      { file_id: "test", download_url: "https://example.invalid/attachment" },
+    ],
+  });
+  assert.equal(fallback.status, "waiting");
+  const cancel = await call("cancel_upload_session", {
+    sessionId: fallback.sessionId,
+    confirmed: true,
+  });
+  assert.equal(cancel.status, "cancelled");
+  const { url, sessionId } = await call("create_upload_session", { count: 2 });
+  const status = () => call("get_upload_status", { sessionId });
+  assert.equal((await status()).status, "waiting");
   const ticket = url.split("#")[1];
   const transfer = (op) =>
     fetch(base + "/api/transfer", {
@@ -224,14 +266,20 @@ try {
         })
       ).ok,
     );
+  assert.equal((await status()).uploadedFiles, 2);
   const created = await (await transfer("create")).json();
+  const done = await status();
+  assert.equal(done.status, "completed");
+  assert.equal(done.documentId, created.id);
   assert.ok(created.id);
   assert.equal(
     (await call("get_document", { id: created.id })).sources.length,
     2,
   );
   assert.equal((await transfer("create")).status, 400);
-  console.log("Native attachment discovery and single-use browser handoff OK.");
+  console.log(
+    "Page image, native attachment fallback, cancellation and single-use browser session OK.",
+  );
 } finally {
   await client.close();
 }

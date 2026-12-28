@@ -8,6 +8,7 @@ import {
 import type { Doc } from "./_generated/dataModel";
 import { details, source, attachment } from "./schema";
 import { internal } from "./_generated/api";
+import { authorizedParent } from "./uploads";
 import { receives } from "../lib/parties";
 
 import {
@@ -144,15 +145,35 @@ export const create = mutation({
     authorize(key);
     const at = Date.now();
     let bytes = 0;
-    for (const f of [data, ...(data.attachments ?? [])]) {
+    let session: Doc<"uploadSessions"> | null = null;
+    const files = [data, ...(data.attachments ?? [])];
+    for (const [slot, f] of files.entries()) {
       const upload = await staged(ctx, f.original, tenant, at);
+      if (slot === 0 && upload.sessionId) {
+        session = await ctx.db.get("uploadSessions", upload.sessionId);
+        if (
+          !session ||
+          session.tenant !== tenant ||
+          session.expected !== files.length ||
+          session.until <= at ||
+          session.cancelled ||
+          session.document ||
+          !(await authorizedParent(ctx, session))
+        )
+          throw new ConvexError("Upload unavailable.");
+      }
+      if (
+        upload.sessionId !== session?._id ||
+        (session && upload.slot !== slot)
+      )
+        throw new ConvexError("Upload unavailable.");
       bytes += upload.size ?? 0;
       await ctx.db.delete("uploads", upload._id);
     }
     if (bytes > 20 * 1024 * 1024)
       throw new ConvexError("Envelope exceeds 20 MB.");
     const deleteAt = at + ((await settings(ctx))?.days ?? 30) * day;
-    return ctx.db.insert("documents", {
+    const id = await ctx.db.insert("documents", {
       tenant: tenant === "owner" ? undefined : tenant,
       deleteAt,
       bytes,
@@ -168,6 +189,9 @@ export const create = mutation({
         },
       ],
     });
+    if (session)
+      await ctx.db.patch("uploadSessions", session._id, { document: id });
+    return id;
   },
 });
 export const prepare = mutation({

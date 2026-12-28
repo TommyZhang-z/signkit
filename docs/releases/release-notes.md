@@ -2,6 +2,9 @@
 
 ### 2026-12-28
 
+- **Added** Agents can request an image of a specific PDF page to locate signature lines, including rotated pages.
+- **Improved** When chat attachments are inaccessible, use a private browser link. Tell the agent when the upload finishes and it can find the exact draft. Unfinished uploads can be cancelled.
+- **Fixed** Connection diagnostics now distinguish MCP access, upload endpoint reachability and network errors without sending a PDF.
 - **Added** Send up to five separate PDFs in one envelope. Assign signatures, initials, names, dates and text to parallel signers. Reviewers can read without approving. Receivers get the final files.
 - **Added** Navigate fields in page order, repeat values across pages and see when completed files expire. Download individual PDFs or a ZIP, with an optional audit report.
 - **Added** Import attachments from compatible chat clients or use a private browser upload link. The CLI accepts multiple files and can download a selected PDF or the audit log.

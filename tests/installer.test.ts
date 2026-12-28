@@ -31,7 +31,14 @@ test("a clean deployment serves pinned and latest installers for its own origin"
   const guide = readFileSync(join(out, "install.md"), "utf8");
   assert.ok(guide.includes(origin + "/signkit-latest.tgz setup"));
   assert.ok(!guide.includes("{{"));
-  for (const tag of new Set(["0.3.0", "0.4.0", "0.5.0", version, "latest"])) {
+  for (const tag of new Set([
+    "0.3.0",
+    "0.4.0",
+    "0.5.0",
+    "0.6.0",
+    version,
+    "latest",
+  ])) {
     const name = "signkit-" + tag + ".tgz",
       file = join(out, name);
     const data = readFileSync(file);

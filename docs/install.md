@@ -2,6 +2,10 @@
 
 This guide connects a sender to {{ORIGIN}}. Recipients only need their invitation. A public copy of the source does not grant access to anyone's workspace.
 
+## Chat attachments
+
+Check whether this conversation has SignKit MCP tools. If available, use get_usage. For chat files, never run the CLI or ask for a local file path. Use create_draft_from_files with real file handles or create_upload_session for a private browser upload. Keep the sessionId and check get_upload_status after the sender returns. Inspect signature positions with get_document_preview. If no tools are available, connect a supported MCP client first. Installing a local CLI cannot grant a chat access to its file library.
+
 ## Install first, sign in later
 
 Install the CLI, Skill and MCP server without an API key. Never ask the user to export a variable, paste a key into chat or share a private TXT file. Never read credentials into the conversation. Use the sender's trusted deployment.
@@ -34,7 +38,7 @@ Alternatively import the private TXT exported from Settings for this instance.
 
 Login verifies access before saving the key in an owner-only file under ~/.config/signkit, scoped to this server. The CLI and installed MCP bridge use it automatically. The file is plain text with mode 0600. Remove it with signkit logout on shared machines. No shell profile edits or exports are needed. An explicit SIGNKIT_MCP_KEY in the client environment still takes precedence. A manually configured remote HTTP server needs its own bearer token.
 
-Use ~/.local/bin/signkit doctor --json to check for connected true. A key is required for every tool call, including get_usage. Tool discovery alone does not verify account access. Use ~/.local/bin/signkit logout to remove the saved key locally. Revoking the key in SignKit Settings disconnects all clients using it.
+Use ~/.local/bin/signkit doctor --json to check MCP connectivity, authenticated access and the upload endpoint preflight. An OPTIONS check transfers no PDF. A working terminal does not verify a separate chat sandbox. A key is required for every tool call, including get_usage. Tool discovery alone does not verify account access. Use ~/.local/bin/signkit logout to remove the saved key locally. Revoking the key in SignKit Settings disconnects all clients using it.
 
 ## Manual desktop connections
 
@@ -46,7 +50,7 @@ Ask the operator for your private SignKit TXT. Check that its SIGNKIT_URL matche
 
 豆包工作桌面端可在「插件 · 技能 → 添加 → 新建自定义连接器」填写上面的地址，添加自定义请求头 Authorization，值为 Bearer 加空格和自己的密钥。保存后让它“只调用 SignKit 的 get_usage 查询用量”。其他版本请先确认有自定义 MCP 和请求头设置。不要把密钥发到对话里。
 
-Switch models within the connected client as usual. Each separate desktop app needs its own connection. Clients limited to built-in connectors or OAuth cannot use a bearer key directly. Connecting MCP does not grant filesystem access. Use create_draft_from_files for chat attachments when your client supplies file handles. If an upload is inaccessible, use upload_in_browser for a private link. Direct local file transfer requires binary HTTP support or the CLI below.
+Switch models within the connected client as usual. Each separate desktop app needs its own connection. Clients limited to built-in connectors or OAuth cannot use a bearer key directly. Connecting MCP does not grant filesystem access. Use create_draft_from_files for chat attachments when your client supplies file handles. If a file is inaccessible, use create_upload_session for a private link. Direct local file transfer requires binary HTTP support or the CLI below.
 
 ## Desktop clients with local MCP commands (stdio)
 

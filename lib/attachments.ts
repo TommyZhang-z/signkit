@@ -35,7 +35,7 @@ export function fileTarget(input: string) {
   return url;
 }
 // Pin the actual connection to the public address we checked. No redirects, cookies or bearer tokens.
-async function readFile(input: string, remaining: number) {
+async function readFile(input: string, remaining: number, deadline: number) {
   const url = fileTarget(input);
   const results = await lookup(url.hostname, { all: true });
   if (
@@ -52,7 +52,9 @@ async function readFile(input: string, remaining: number) {
         headers: { host: url.hostname },
         agent: false,
         path: url.pathname + url.search,
-        signal: AbortSignal.timeout(12000),
+        signal: AbortSignal.timeout(
+          Math.min(12000, Math.max(1, deadline - Date.now())),
+        ),
       },
       (res) => {
         if (
@@ -78,6 +80,7 @@ async function readFile(input: string, remaining: number) {
     req.end();
   });
 }
+export class AttachmentUnavailable extends Problem {}
 export async function importFiles(
   tenant: string,
   title: string,
@@ -85,12 +88,16 @@ export async function importFiles(
 ) {
   const inputs = [];
   let remaining = MAX;
+  const deadline = Date.now() + 30000;
   for (const [i, f] of files.entries()) {
-    const bytes = await readFile(f.download_url, remaining).catch(() => {
-      throw new Problem(
-        "Attachment unavailable. Use upload_in_browser for a private upload link. Do not ask for a local path.",
-      );
-    });
+    if (Date.now() >= deadline) throw new AttachmentUnavailable();
+    const bytes = await readFile(f.download_url, remaining, deadline).catch(
+      () => {
+        throw new AttachmentUnavailable(
+          "Attachment unavailable. Use upload_in_browser for a private upload link. Do not ask for a local path.",
+        );
+      },
+    );
     remaining -= bytes.length;
     await inspect(bytes);
     inputs.push({

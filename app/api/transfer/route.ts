@@ -14,7 +14,15 @@ export async function POST(req: Request) {
       return b.json({}, 400);
     const rows = await Promise.all(tokens.map(b.browserTicket));
     const tenant = rows[0].tenant;
-    if (rows.some((row) => row.tenant !== tenant)) return b.json({}, 403);
+    if (
+      rows.some(
+        (row, i) =>
+          row.tenant !== tenant ||
+          row.sessionId !== rows[0].sessionId ||
+          (row.sessionId && row.slot !== i),
+      )
+    )
+      return b.json({}, 403);
     if (op === "create" && rows.every((r) => r.file)) {
       const list = z
         .array(b.titleSchema)

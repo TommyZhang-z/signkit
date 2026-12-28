@@ -140,3 +140,21 @@ test("CLI keeps the token off file uploads, suppresses emailed links and checks 
   assert.deepEqual(await readFile(dest), data);
   await assert.rejects(download(), /already exists/);
 });
+
+test("doctor identifies an unreachable MCP endpoint without printing secrets", async () => {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const addr = server.address();
+  assert.ok(addr && typeof addr === "object");
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await assert.rejects(
+    cli("http://127.0.0.1:" + addr.port, "doctor"),
+    (err: { stderr: string }) => {
+      assert.ok(!err.stderr.includes(key));
+      const parsed = JSON.parse(err.stderr);
+      assert.equal(parsed.stage, "MCP");
+      assert.equal(parsed.code, "ECONNREFUSED");
+      return true;
+    },
+  );
+});

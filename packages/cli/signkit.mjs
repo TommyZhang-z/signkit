@@ -86,6 +86,83 @@ const tools = [
   "revoke_request",
   "download_signed_pdf",
 ];
+// Never pass URLs, credential headers or platform error descriptions into diagnostics.
+async function network(stage, url, options) {
+  try {
+    return await fetch(url, options);
+  } catch (e) {
+    const cause = e.cause?.code ?? e.cause?.errors?.[0]?.code;
+    const code =
+      typeof cause === "string" && /^[A-Z_0-9]{2,45}$/.test(cause)
+        ? cause
+        : e.name === "TimeoutError"
+          ? "TIMEOUT"
+          : "NETWORK_ERROR";
+    const hint = ["ENOTFOUND", "EAI_AGAIN"].includes(code)
+      ? "DNS lookup failed"
+      : /TIMEOUT|TIMEDOUT/.test(code)
+        ? "Connection timed out"
+        : /CERT|TLS|SSL/.test(code)
+          ? "Check TLS and certificate trust"
+          : /EACCES|EPERM/.test(code)
+            ? "Check network permissions in this environment"
+            : "Check network access, proxy settings and sandbox policy in this environment";
+    throw Object.assign(
+      Error(
+        stage +
+          " failed (" +
+          code +
+          "). " +
+          hint +
+          "." +
+          (stage === "PDF upload"
+            ? " Use create_upload_session via MCP for browser upload."
+            : ""),
+      ),
+      { stage, code },
+    );
+  }
+}
+async function probeUpload(origin, endpoint) {
+  if (!endpoint) return { status: "not_advertised" };
+  try {
+    const u = new URL(endpoint);
+    const trusted =
+      u.origin === origin ||
+      (u.protocol === "https:" &&
+        u.hostname.endsWith(".convex.site") &&
+        !u.port);
+    if (
+      !trusted ||
+      u.username ||
+      u.password ||
+      u.hash ||
+      u.search ||
+      !["/upload", "/api/upload"].includes(u.pathname)
+    )
+      return { status: "skipped" };
+    const r = await network("Upload preflight", u, {
+      method: "OPTIONS",
+      headers: {
+        Origin: origin,
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type",
+      },
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+    });
+    const cors =
+      u.origin === origin ||
+      r.headers.get("access-control-allow-origin") === origin;
+    return { status: r.ok && cors ? "ok" : "failed", http: r.status, cors };
+  } catch (e) {
+    return {
+      status: "failed",
+      code: e.stage ? e.code : "INVALID_ENDPOINT",
+      hint: e.stage ? e.message : "Check the upload endpoint.",
+    };
+  }
+}
 // Both CLI operations and stdio use the same stateless SignKit HTTP endpoint.
 function transport(origin, key) {
   const headers = {
@@ -94,7 +171,7 @@ function transport(origin, key) {
     Accept: "application/json, text/event-stream",
   };
   const post = async (message, auth = key) => {
-    const res = await fetch(origin + "/api/mcp", {
+    const res = await network("MCP", origin + "/api/mcp", {
       method: "POST",
       headers: auth ? { ...headers, Authorization: "Bearer " + auth } : headers,
       redirect: "error",
@@ -184,7 +261,7 @@ async function bridge(origin, file) {
           error: {
             code: -32000,
             message:
-              e.code === "UNAUTHORIZED"
+              e.code === "UNAUTHORIZED" || e.stage
                 ? e.message
                 : "SignKit connection failed. Check the endpoint, key and document status before retrying.",
           },
@@ -215,14 +292,51 @@ async function connect(origin, key) {
 
   await rpc("notifications/initialized", {}, true);
   return {
-    async doctor() {
+    async doctor(probe = false) {
       const { tools: available } = await rpc("tools/list", {});
       check(
         tools.every((name) => available.some((t) => t.name === name)),
         "Some required tools are unavailable.",
       );
+      const features = {
+        browserUpload: available.some(
+          (t) => t.name === "create_upload_session",
+        ),
+        pagePreview: available.some((t) => t.name === "get_document_preview"),
+      };
+      let checks = {};
+      if (probe) {
+        const result = await rpc("tools/call", {
+          name: "get_usage",
+          arguments: { diagnostics: true },
+        });
+        check(
+          !result.isError,
+          "Authenticated get_usage failed. Check your workspace permissions.",
+        );
+        let endpoint;
+        try {
+          endpoint = (
+            result.structuredContent ?? JSON.parse(result.content?.[0]?.text)
+          ).uploadEndpoint;
+        } catch {}
+        const uploadPreflight = await probeUpload(origin, endpoint);
+        checks = {
+          authenticated: true,
+          uploadPreflight,
+          uploadTested: false,
+          ...(uploadPreflight.status === "failed"
+            ? {
+                next: "Use browser upload via MCP or check upload network access.",
+              }
+            : {}),
+        };
+      }
       return {
         connected: true,
+        cliVersion: meta.version,
+        features,
+        ...checks,
         origin,
         version: init.serverInfo.version,
         tools: available.length,
@@ -257,7 +371,7 @@ async function connect(origin, key) {
         "Multiple files require a .zip destination.",
       );
       check(url === origin + "/api/download", "Unexpected download origin.");
-      const res = await fetch(url, {
+      const res = await network("Signed download", url, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -349,7 +463,7 @@ async function create(client, path, values, prepare) {
         ["localhost", "127.0.0.1", "[::1]"].includes(target.hostname),
       "Insecure upload target.",
     );
-    const res = await fetch(target, {
+    const res = await network("PDF upload", target, {
       method: "POST",
       redirect: "error",
       body: bytes,
@@ -492,15 +606,15 @@ async function run() {
   const origin = await baseURL(v.url || process.env.SIGNKIT_URL);
   if (command === "mcp") return bridge(origin, v.credentials);
   const verifyKey = async (key) => (await connect(origin, key)).doctor();
-  const verify = async () => {
+  const verify = async (probe = false) => {
     const key = await credential(origin);
     return key
-      ? verifyKey(key)
+      ? (await connect(origin, key)).doctor(probe)
       : { origin, connected: false, auth: "login_required", next: loginHint };
   };
   if (command === "login") return login(origin, v.credentials, verifyKey);
   if (command === "logout") return logout(origin);
-  if (command === "doctor") return verify();
+  if (command === "doctor") return verify(true);
   if (command === "setup")
     return setup({
       origin,
@@ -562,7 +676,12 @@ try {
     .replaceAll(process.env.SIGNKIT_MCP_KEY || "\0", "[redacted]")
     .replace(/(?:sk_)?[a-f0-9]{64}/gi, "[redacted]");
   console.error(
-    json ? JSON.stringify({ error: message }) : "SignKit: " + message,
+    json
+      ? JSON.stringify({
+          error: message,
+          ...(error.stage ? { stage: error.stage, code: error.code } : {}),
+        })
+      : "SignKit: " + message,
   );
   process.exitCode = 1;
 }

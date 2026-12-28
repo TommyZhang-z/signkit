@@ -79,7 +79,18 @@ export default defineSchema({
   })
     .index("tenant", ["tenant"])
     .index("digest", ["digest"]),
+  uploadSessions: defineTable({
+    tenant: v.string(),
+    parent: v.string(),
+    expected: v.number(),
+    until: v.number(),
+    purgeAt: v.number(),
+    document: v.optional(v.id("documents")),
+    cancelled: v.optional(v.boolean()),
+  }).index("purge", ["purgeAt"]),
   uploads: defineTable({
+    sessionId: v.optional(v.id("uploadSessions")),
+    slot: v.optional(v.number()),
     tenant: v.string(),
     token: v.string(),
     until: v.number(),
@@ -90,6 +101,7 @@ export default defineSchema({
     parent: v.optional(v.string()),
     size: v.optional(v.number()),
   })
+    .index("session", ["sessionId"])
     .index("token", ["token"])
     .index("until", ["until"])
     .index("file", ["file"])

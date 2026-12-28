@@ -171,7 +171,7 @@ export function AgentGuide({ origin }: { origin: string }) {
   const prompt =
     "Read " +
     origin +
-    "/install.md and install the SignKit CLI, Skill and MCP server for this client without a key. Stop after setup and show me how to sign in.";
+    "/install.md and connect SignKit via MCP for this client. Use the desktop installer only if supported. Stop after setup and show me how to sign in. Use MCP browser uploads for chat files.";
   const command =
     "npx --yes --prefer-online " + origin + "/signkit-latest.tgz setup";
   return (
@@ -201,9 +201,9 @@ export function AgentGuide({ origin }: { origin: string }) {
           <p>
             {current === "Agent" ? (
               <>
-                <strong>Recommended.</strong> Paste this prompt into Codex,
-                Claude Code or Gemini CLI to set up the CLI, Skill and MCP
-                connection.
+                <strong>Recommended.</strong> Ask your agent to connect SignKit.
+                For chat attachments, use MCP with a private browser upload link
+                when needed.
               </>
             ) : (
               "Run in a terminal with Node.js 22.13 or newer. Choose Codex, Claude Code, Gemini CLI or all detected clients."

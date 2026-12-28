@@ -96,12 +96,21 @@ export async function get(tenant: string, id: string) {
   if (!d) throw new Problem("Document unavailable.");
   return d;
 }
-export async function uploadUrl(tenant: string, parent?: string, count = 1) {
+export async function uploadUrl(tenant: string) {
+  const ticket = randomBytes(32).toString("hex");
+  await client().mutation(api.uploads.ticket, {
+    ...auth(),
+    tenant,
+    token: digest(ticket),
+  });
+  return ticketURL(ticket);
+}
+export async function createSession(tenant: string, parent: string, count = 1) {
   const extra = Array.from({ length: count - 1 }, () =>
     randomBytes(32).toString("hex"),
   );
   const ticket = randomBytes(32).toString("hex");
-  await client().mutation(api.uploads.ticket, {
+  const session = await client().mutation(api.uploads.ticket, {
     ...auth(),
     tenant,
     token: digest(ticket),
@@ -109,17 +118,43 @@ export async function uploadUrl(tenant: string, parent?: string, count = 1) {
     parent,
     additional: extra.map(digest),
   });
-  if (parent) return env("APP_URL") + "/upload#" + [ticket, ...extra].join(".");
-  return ticketURL(ticket);
+  if (!session) throw new Problem("Could not start browser upload.");
+  return {
+    ...session,
+    status: "waiting",
+    expectedFiles: count,
+    expiresInMinutes: 15,
+    url: env("APP_URL") + "/upload#" + [ticket, ...extra].join("."),
+  };
 }
-export function ticketURL(ticket: string) {
-  const endpoint = process.env.CONVEX_INTERNAL_URL
+export async function sessionStatus(
+  tenant: string,
+  parent: string,
+  id: string,
+  cancel = false,
+) {
+  const args = {
+    ...auth(),
+    tenant,
+    parent,
+    sessionId: idSchema.parse(id) as Id<"uploadSessions">,
+  };
+  const result = cancel
+    ? await client().mutation(api.uploads.cancelSession, args)
+    : await client().query(api.uploads.status, { ...args, now: Date.now() });
+  if (!result) throw new Problem("Upload session unavailable.");
+  return result;
+}
+export function uploadEndpoint() {
+  return process.env.CONVEX_INTERNAL_URL
     ? env("APP_URL") + "/api/upload"
     : (process.env.NEXT_PUBLIC_CONVEX_SITE_URL ||
         (
           process.env.NEXT_PUBLIC_CONVEX_URL || env("NEXT_PUBLIC_CONVEX_URL")
         ).replace(".convex.cloud", ".convex.site")) + "/upload";
-  return endpoint + "?ticket=" + ticket;
+}
+export function ticketURL(ticket: string) {
+  return uploadEndpoint() + "?ticket=" + ticket;
 }
 export async function browserTicket(ticket: string) {
   const data = await client().query(api.uploads.browser, {
@@ -173,6 +208,25 @@ export function sources(d: RecordDoc) {
   );
 }
 const indexSchema = z.number().int().min(0).max(4);
+export async function previewSource(
+  tenant: string,
+  id: string,
+  fileIndex: number,
+  page: number,
+) {
+  const d = await get(tenant, id);
+  const f = [d, ...(d.attachments ?? [])][indexSchema.parse(fileIndex)];
+  if (!f || page < 1 || page > f.pages)
+    throw new Problem(
+      "Choose a valid fileIndex (from 0) and page (from 1) using get_document.",
+    );
+  const bytes = Buffer.from(
+    await (await retrieve(tenant, f.original, d._id)).arrayBuffer(),
+  );
+  if (hash(bytes) !== f.originalHash)
+    throw new Problem("The original file has changed.");
+  return { bytes, pages: f.pages, version: d.updated };
+}
 async function fullBytes(d: RecordDoc, index: number) {
   const file = [d, ...(d.attachments ?? [])][indexSchema.parse(index)];
   if (!file) throw new Problem("Unknown PDF.");

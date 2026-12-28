@@ -67,6 +67,11 @@ export const sweep = internalMutation({
       if (row.size) await adjust(ctx, row.tenant, -row.size);
       await ctx.db.delete("uploads", row._id);
     }
+    const sessions = await ctx.db
+      .query("uploadSessions")
+      .withIndex("purge", (q) => q.lte("purgeAt", now))
+      .take(batch);
+    for (const s of sessions) await ctx.db.delete("uploadSessions", s._id);
     const elapsed = await ctx.db
       .query("documents")
       .withIndex("pendingExpiry", (q) =>
@@ -82,7 +87,7 @@ export const sweep = internalMutation({
       });
     }
     if (
-      [legacy, expired, abandoned, elapsed].some(
+      [legacy, expired, abandoned, elapsed, sessions].some(
         (rows) => rows.length === batch,
       )
     )
