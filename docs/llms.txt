@@ -4,10 +4,10 @@
 
 ## Connect
 
-- [Agent installation]({{ORIGIN}}/install.md): Desktop HTTP or local stdio setup, credentials and verification.
+- [Agent installation]({{ORIGIN}}/install.md): Install without a key. The user runs signkit login privately before the first workspace action.
 - [Signing workflow]({{ORIGIN}}/skill.md): Draft preparation, field placement, approval and downloads.
 - [Full guide]({{ORIGIN}}/llms-full.txt): Combined setup and signing instructions.
-- [MCP server]({{ORIGIN}}/api/mcp): Streamable HTTP POST with bearer authentication. Check your connection with get_usage. Never put a key in a URL.
+- [MCP server]({{ORIGIN}}/api/mcp): Streamable HTTP POST with bearer authentication. Check your connection with get_usage after login. Never put a key in a URL.
 - [Workspace]({{ORIGIN}}): Sender login and manual PDF review.
 
 ## Tools

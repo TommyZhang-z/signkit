@@ -2,7 +2,41 @@
 
 This guide connects a sender to {{ORIGIN}}. Recipients only need their invitation. A public copy of the source does not grant access to anyone's workspace.
 
-## Desktop agents
+## Install first, sign in later
+
+Install the CLI, Skill and MCP server without an API key. Never ask the user to export a variable, paste a key into chat or share a private TXT file. Never read credentials into the conversation. Use the sender's trusted deployment.
+
+For Codex, Claude Code or Gemini CLI on macOS, Linux or WSL, use Node.js 22.13+ and npm. Choose the current client unless the user asks for another. Run the installer in the user's desktop environment where its CLI and home directory are available.
+
+~~~sh
+npx --yes --prefer-online {{LATEST}} setup --client codex --json
+~~~
+
+Substitute claude or gemini for codex, or use all for every detected CLI. The legacy both option selects Codex and Claude Code. Add --dry-run to preview the paths. The archive checksum is at {{LATEST}}.sha256. For pinned installs use {{TARBALL}} and {{TARBALL}}.sha256.
+
+The installer registers a local stdio bridge to {{ORIGIN}}/api/mcp and installs the Skill and CLI. Check for installed true and the expected endpoint. Restart the client to load new registrations. Existing custom registrations are left for manual review.
+
+**For agents** — An installed result with auth set to login_required is a successful installation. Stop there. Report that setup succeeded and give the user the login command below. Do not run login on their behalf, ask for a key or try workspace tools during setup. If installed is true with auth unverified, explain that the connection still needs checking. Never expose client configuration containing credentials.
+
+## Before the first workspace action
+
+Run this yourself in a private terminal. Verify the displayed server and paste your SignKit agent key at the hidden prompt.
+
+~~~sh
+~/.local/bin/signkit login
+~~~
+
+Alternatively import the private TXT exported from Settings for this instance.
+
+~~~sh
+~/.local/bin/signkit login --credentials /absolute/path/to/signkit.txt
+~~~
+
+Login verifies access before saving the key in an owner-only file under ~/.config/signkit, scoped to this server. The CLI and installed MCP bridge use it automatically. The file is plain text with mode 0600. Remove it with signkit logout on shared machines. No shell profile edits or exports are needed. An explicit SIGNKIT_MCP_KEY in the client environment still takes precedence. A manually configured remote HTTP server needs its own bearer token.
+
+Use ~/.local/bin/signkit doctor --json to check for connected true. A key is required for every tool call, including get_usage. Tool discovery alone does not verify account access. Use ~/.local/bin/signkit logout to remove the saved key locally. Revoking the key in SignKit Settings disconnects all clients using it.
+
+## Manual desktop connections
 
 Ask the operator for your private SignKit TXT. Check that its SIGNKIT_URL matches {{ORIGIN}}. Keep the file and key out of chats, shared configuration, logs and source control. The key grants sender access to the account, including real email delivery.
 
@@ -31,27 +65,7 @@ If the client can launch local servers but lacks a custom HTTP header, use this 
 
 If the client already inherits SIGNKIT_MCP_KEY, omit the last two arguments. Choose a single connection method to avoid duplicate tools.
 
-## Optional CLI, Skill and remote MCP setup
-
-The following setup is for Codex, Claude Code and Gemini CLI. Use Node 22.13+ with npm on macOS, Linux or WSL. Check the requested client with codex --version, claude --version or gemini --version. Use SIGNKIT_MCP_KEY in the environment for both setup and your client. If absent, ask the sender to set it privately. Never ask for an owner key or print environment values.
-
-~~~sh
-npx --yes --prefer-online {{LATEST}} setup --client codex
-~~~
-
-Substitute claude or gemini for codex, or use all for every detected CLI. The legacy both option selects Codex and Claude Code. Add --dry-run --json to inspect the plan without credentials or configuration changes. Download the package only from the trusted deployment. Verify the download against {{LATEST}}.sha256. For a pinned install use {{TARBALL}} and its matching {{TARBALL}}.sha256.
-
-Setup verifies the MCP handshake and tool list, adds a user-level signkit connection with an environment variable reference and installs the bundled skill into the selected client's skills directory. It installs the executable at ~/.local/bin/signkit. Use its absolute path if the directory is outside PATH. Existing conflicting configurations require manual review. Run setup again after resolving a conflict.
-
-## Verify CLI setup
-
-~~~sh
-~/.local/bin/signkit doctor --json
-~~~
-
-Check for connected true and the expected origin. Restart the selected client with SIGNKIT_MCP_KEY available. Check that signkit is enabled using the client's MCP settings. Do not dump resolved headers into chat. No PDF upload, signing link, test email or write operation is required. Report which parts are ready and which still need credentials or a restart.
-
-## Manual connections
+## Optional direct HTTP registrations with an existing environment key
 
 Codex can register just the remote server with the following command.
 
@@ -75,4 +89,4 @@ The workflow is at {{ORIGIN}}/skill.md. To install the public skill alone, use n
 
 ## Upgrade and remove
 
-For upgrades use the current package from this instance's /install.md and repeat setup for the same clients. Keep existing local edits if a conflict is reported. For removal, use codex mcp remove signkit, claude mcp remove signkit --scope user or gemini mcp remove --scope user signkit for the chosen client. Review and remove only the SignKit files installed in its skills/signkit directory, the ~/.local/bin/signkit symlink and ~/.local/share/signkit directory when no longer needed. Removing a client does not revoke the workspace key.
+Before removing the CLI, use ~/.local/bin/signkit logout if you saved a login. For upgrades use the current package from this instance's /install.md and repeat setup for the same clients. Keep existing local edits if a conflict is reported. For removal, use codex mcp remove signkit, claude mcp remove signkit --scope user or gemini mcp remove --scope user signkit for the chosen client. Review and remove only the SignKit files installed in its skills/signkit directory, the ~/.local/bin/signkit symlink and ~/.local/share/signkit directory when no longer needed. Removing a client does not revoke the workspace key.

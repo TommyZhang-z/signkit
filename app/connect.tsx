@@ -171,7 +171,7 @@ export function AgentGuide({ origin }: { origin: string }) {
   const prompt =
     "Read " +
     origin +
-    "/install.md and set up the SignKit CLI, Skill and MCP server for this client. Verify with get_usage without sending anything.";
+    "/install.md and install the SignKit CLI, Skill and MCP server for this client without a key. Stop after setup and show me how to sign in.";
   const command =
     "npx --yes --prefer-online " + origin + "/signkit-latest.tgz setup";
   return (
@@ -216,7 +216,8 @@ export function AgentGuide({ origin }: { origin: string }) {
             value={current === "Agent" ? prompt : command}
           />
           <small>
-            Set <strong>SIGNKIT_MCP_KEY</strong> in the client environment. Keep
+            No key needed to install. Before first use, run{" "}
+            <strong>~/.local/bin/signkit login</strong> in your terminal. Keep
             keys out of chat.
           </small>
         </>

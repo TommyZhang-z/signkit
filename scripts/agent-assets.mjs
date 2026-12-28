@@ -54,14 +54,23 @@ const files = {
   "skills/signkit/agents/openai.yaml": "skill/agents/openai.yaml",
 };
 function pack(version, archive) {
+  const sources = { ...files };
+  if (!["0.3.0", "0.4.0"].includes(version))
+    sources["packages/cli/credentials.mjs"] = "credentials.mjs";
   const root = mkdtempSync(join(tmpdir(), "signkit-pack-"));
   try {
     // Only source files are archived. Self-hosted builds must use their own origin.
     if (archive)
-      execFileSync("tar", ["-xzf", archive, "-C", root, ...Object.keys(files)]);
+      execFileSync("tar", [
+        "-xzf",
+        archive,
+        "-C",
+        root,
+        ...Object.keys(sources),
+      ]);
     const stage = join(root, "package");
     mkdirSync(join(stage, "skill/agents"), { recursive: true });
-    for (const [source, dest] of Object.entries(files))
+    for (const [source, dest] of Object.entries(sources))
       copyFileSync(archive ? join(root, source) : source, join(stage, dest));
     writeFileSync(join(stage, "instance.json"), JSON.stringify({ origin }));
     const [pack] = JSON.parse(

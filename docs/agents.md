@@ -19,11 +19,11 @@ For desktop clients with local MCP commands only, use the **stdio** example at y
 
 ## Optional local tooling
 
-For local PDF transfers, use an agent with binary HTTP support or a shell that can run the CLI. Set `SIGNKIT_MCP_KEY` in the client environment. Replace `sign.example.com` with your own instance.
+For local PDF transfers, use an agent with binary HTTP support or a shell that can run the CLI. Setup works without an API key. Replace `sign.example.com` with your own instance.
 
 **Give your agent one instruction**
 
-> Read https://sign.example.com/install.md and install SignKit for me. Verify the connection without sending anything.
+> Read https://sign.example.com/install.md and install SignKit for this client. Stop after registration and show me how to sign in.
 
 **Install the CLI, Skill and MCP connection together**
 
@@ -31,7 +31,9 @@ For local PDF transfers, use an agent with binary HTTP support or a shell that c
 npx --yes --prefer-online https://sign.example.com/signkit-latest.tgz setup
 ```
 
-Requires Node 22.13+ on macOS, Linux or WSL and Codex CLI, Claude Code or Gemini CLI. Pass `--client codex`, `--client claude`, `--client gemini` or `--client all` for unattended setup. Add `--dry-run --json` to preview the paths and endpoint. The installer checks the connection and installs under your home directory. It uses the latest package hosted on your own instance. For a pinned version see its `/install.md`. Restart your client with the environment variable available.
+Requires Node 22.13+ on macOS, Linux or WSL and Codex CLI, Claude Code or Gemini CLI. Pass `--client codex`, `--client claude`, `--client gemini` or `--client all` for unattended setup. Add `--dry-run --json` to preview the paths and endpoint. Setup installs a local stdio bridge under your home directory. Restart the selected client. An `installed: true` result with `login_required` means installation succeeded.
+
+Before the first workspace action, run `~/.local/bin/signkit login` privately and paste the agent key at the hidden prompt, or run `~/.local/bin/signkit login --credentials /path/to/signkit.txt`. No export is required. The CLI and bridge share a server-specific file in `~/.config/signkit` with mode 0600. Explicit environment keys take precedence. Use `signkit logout` to forget the saved key.
 
 **Install just the workflow**
 

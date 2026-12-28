@@ -1,6 +1,13 @@
 #!/usr/bin/env node
 import { createInterface } from "node:readline";
-import { parseArgs, parseEnv } from "node:util";
+import {
+  credential,
+  fromFile,
+  login,
+  logout,
+  loginHint,
+} from "./credentials.mjs";
+import { parseArgs } from "node:util";
 import { open, readFile, writeFile, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { createHash } from "node:crypto";
@@ -11,6 +18,7 @@ const help = [
   "SignKit " + meta.version + "   ·   Node 22.13+",
   "signkit mcp [--credentials FILE.txt]   (local stdio to remote HTTPS)",
   "signkit setup [--client codex|claude|gemini|all|both] [--dry-run]",
+  "signkit login [--credentials FILE.txt] | logout",
   "signkit doctor | usage | list | status [ID]",
   "signkit create-account NAME --quota-mib NUMBER|unlimited --out FILE.txt --confirm (owner only)",
   "signkit upload FILE [--title TITLE]",
@@ -19,7 +27,7 @@ const help = [
   "signkit remind ID --confirm | revoke ID --confirm | link ID --confirm",
   "signkit download ID --out FILE",
   "Use --json for machine output and --url ORIGIN for a trusted SignKit instance.",
-  "Set SIGNKIT_MCP_KEY in the process environment. Never pass it as an argument.",
+  "Setup requires no key. Use signkit login before first use. Never pass keys as arguments.",
 ].join("\n");
 const str = { type: "string" },
   flag = { type: "boolean" };
@@ -75,25 +83,24 @@ const tools = [
   "download_signed_pdf",
 ];
 // Both CLI operations and stdio use the same stateless SignKit HTTP endpoint.
-function transport(origin, key = process.env.SIGNKIT_MCP_KEY?.trim()) {
-  check(
-    key,
-    "SIGNKIT_MCP_KEY is missing. Set it in the client environment and retry.",
-  );
+function transport(origin, key) {
   const headers = {
     "Content-Type": "application/json",
-    Authorization: "Bearer " + key,
+    ...(key ? { Authorization: "Bearer " + key } : {}),
     Accept: "application/json, text/event-stream",
   };
-  const post = async (message) => {
+  const post = async (message, auth = key) => {
     const res = await fetch(origin + "/api/mcp", {
       method: "POST",
-      headers,
+      headers: auth ? { ...headers, Authorization: "Bearer " + auth } : headers,
       redirect: "error",
       signal: AbortSignal.timeout(65000),
       body: JSON.stringify(message),
     });
-    check(res.status !== 401, "SignKit rejected the MCP key.");
+    if (res.status === 401)
+      throw Object.assign(Error("SignKit rejected the MCP key. " + loginHint), {
+        code: "UNAUTHORIZED",
+      });
     check(
       res.ok,
       "MCP HTTP " +
@@ -116,17 +123,8 @@ function transport(origin, key = process.env.SIGNKIT_MCP_KEY?.trim()) {
   return { post, headers };
 }
 async function bridge(origin, file) {
-  let key;
-  if (file) {
-    const values = parseEnv(await readFile(file, "utf8"));
-    check(
-      values.SIGNKIT_URL === origin &&
-        /^sk_[0-9a-f]{64}$/.test(values.SIGNKIT_MCP_KEY ?? ""),
-      "Use a private SignKit TXT for this server.",
-    );
-    key = values.SIGNKIT_MCP_KEY;
-  }
-  const { post } = transport(origin, key);
+  const fixed = file ? await fromFile(origin, file) : undefined;
+  const { post } = transport(origin);
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
   const send = (data) => process.stdout.write(JSON.stringify(data) + "\n");
   for await (const line of lines) {
@@ -156,9 +154,25 @@ async function bridge(origin, file) {
       continue;
     }
     try {
-      const response = await post(request);
+      // Reload for each call so a client started before login can stay open.
+      const key = fixed ?? (await credential(origin));
+      if (!key && request.method === "tools/call") {
+        if (request.id !== undefined)
+          send({
+            jsonrpc: "2.0",
+            id: request.id,
+            result: {
+              isError: true,
+              content: [
+                { type: "text", text: "SignKit is installed. " + loginHint },
+              ],
+            },
+          });
+        continue;
+      }
+      const response = await post(request, key);
       if (response) send(response);
-    } catch {
+    } catch (e) {
       if (request.id !== undefined)
         send({
           jsonrpc: "2.0",
@@ -166,14 +180,17 @@ async function bridge(origin, file) {
           error: {
             code: -32000,
             message:
-              "SignKit connection failed. Check the endpoint, key and document status before retrying.",
+              e.code === "UNAUTHORIZED"
+                ? e.message
+                : "SignKit connection failed. Check the endpoint, key and document status before retrying.",
           },
         });
     }
   }
 }
-async function connect(origin) {
-  const { post, headers } = transport(origin);
+async function connect(origin, key) {
+  if (!key) throw Error(loginHint);
+  const { post, headers } = transport(origin, key);
   let counter = 0;
   async function rpc(method, params, notify = false) {
     const id = notify ? undefined : ++counter;
@@ -330,6 +347,8 @@ async function run() {
   if (!command || v.help || command === "help") return v.json ? { help } : help;
   const args = {
     mcp: ["credentials"],
+    login: ["credentials"],
+    logout: [],
     setup: ["client", "dry-run"],
     doctor: [],
     usage: [],
@@ -351,10 +370,24 @@ async function run() {
   );
   check(
     !rest.length &&
-      (!["mcp", "setup", "usage", "list", "doctor"].includes(command) || !arg),
+      (!["login", "logout", "mcp", "setup", "usage", "list", "doctor"].includes(
+        command,
+      ) ||
+        !arg),
     "Unexpected arguments.",
   );
-  if (!["mcp", "setup", "usage", "list", "doctor", "status"].includes(command))
+  if (
+    ![
+      "login",
+      "logout",
+      "mcp",
+      "setup",
+      "usage",
+      "list",
+      "doctor",
+      "status",
+    ].includes(command)
+  )
     check(arg, "Missing file or document ID.");
   if (["send", "remind", "revoke", "link"].includes(command))
     check(v.confirm, "Review the request and specify --confirm.");
@@ -411,19 +444,27 @@ async function run() {
   }
   const origin = await baseURL(v.url || process.env.SIGNKIT_URL);
   if (command === "mcp") return bridge(origin, v.credentials);
+  const verifyKey = async (key) => (await connect(origin, key)).doctor();
+  const verify = async () => {
+    const key = await credential(origin);
+    return key
+      ? verifyKey(key)
+      : { origin, connected: false, auth: "login_required", next: loginHint };
+  };
+  if (command === "login") return login(origin, v.credentials, verifyKey);
+  if (command === "logout") return logout(origin);
+  if (command === "doctor") return verify();
   if (command === "setup")
     return setup({
       origin,
       client: v.client,
       dryRun: v["dry-run"],
-      verify: async () => (await connect(origin)).doctor(),
+      verify,
     });
-  const c = await connect(origin);
+  const c = await connect(origin, await credential(origin));
   switch (command) {
     case "usage":
       return c.call("get_usage");
-    case "doctor":
-      return c.doctor();
     case "list":
     case "status":
       return arg
@@ -470,7 +511,9 @@ try {
     error.code === "EEXIST"
       ? "Destination already exists. Choose another path."
       : error.message
-  ).replaceAll(process.env.SIGNKIT_MCP_KEY || "\0", "[redacted]");
+  )
+    .replaceAll(process.env.SIGNKIT_MCP_KEY || "\0", "[redacted]")
+    .replace(/(?:sk_)?[a-f0-9]{64}/gi, "[redacted]");
   console.error(
     json ? JSON.stringify({ error: message }) : "SignKit: " + message,
   );

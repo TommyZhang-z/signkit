@@ -24,10 +24,10 @@ Before bumping the CLI version, archive the source of the outgoing release. From
 
 ```sh
 version=$(node -p "require('./packages/cli/package.json').version")
-git archive --format=tar.gz --output="packages/releases/$version.tar.gz" HEAD LICENSE packages/cli/package.json packages/cli/setup.mjs packages/cli/signkit.mjs skills/signkit/SKILL.md skills/signkit/agents/openai.yaml
+git archive --format=tar.gz --output="packages/releases/$version.tar.gz" HEAD LICENSE packages/cli/package.json packages/cli/credentials.mjs packages/cli/setup.mjs packages/cli/signkit.mjs skills/signkit/SKILL.md skills/signkit/agents/openai.yaml
 ```
 
-Commit the source archive with the version bump and add the version to the installer test. The build recreates historical installers for each deployment, including its own origin and checksums. The 0.3.0 archive comes from commit `54c2d1d`. Never archive credentials or an instance-specific package.
+Commit the source archive with the version bump and add the version to the installer test. The build recreates historical installers for each deployment, including its own origin and checksums. The 0.3.0 archive comes from commit `54c2d1d`. The 0.4.0 archive comes from `1df52f0`. Never archive credentials or an instance-specific package.
 
 ## Checks
 

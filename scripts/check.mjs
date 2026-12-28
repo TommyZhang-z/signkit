@@ -20,6 +20,31 @@ assert.equal(
 );
 assert.equal((await post("workspace", { op: "list" })).status, 401);
 assert.equal((await post("mcp", {})).status, 401);
+// Only discovery can be performed before entering an agent key.
+const rpc = (body, authorization) =>
+  fetch(base + "/api/mcp", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      accept: "application/json, text/event-stream",
+      ...(authorization ? { authorization } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+const list = { jsonrpc: "2.0", method: "tools/list", id: 1 };
+const usage = {
+  jsonrpc: "2.0",
+  method: "tools/call",
+  id: 2,
+  params: { name: "get_usage", arguments: {} },
+};
+assert.equal((await (await rpc(list)).json()).result.tools.length, 11);
+assert.equal((await rpc(list, "Bearer invalid")).status, 401);
+assert.equal((await rpc(usage)).status, 401);
+assert.equal((await rpc([list, usage])).status, 401);
+console.log(
+  "Anonymous MCP discovery OK. Workspace calls require authentication.",
+);
 const res = await post("workspace", { op: "login", key });
 assert.equal(res.status, 200);
 const cookie = res.headers.get("set-cookie").split(";")[0];
