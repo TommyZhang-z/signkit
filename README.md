@@ -2,6 +2,46 @@
 
 SignKit is a self-hosted PDF signing workspace built with Next.js and Convex. A sender can prepare requests in the browser or through the MCP endpoint at `/api/mcp`. Recipients review a PDF on their phone or computer and draw or type a signature.
 
+## Connect an agent
+
+Open **Connect agent** on your SignKit login page to copy a prompt or setup command for your own deployment. Replace `sign.example.com` below with the instance you trust. The CLI and the chosen client need `SIGNKIT_MCP_KEY` in their environment. Never paste the key into chat. SignKit currently uses a single sender credential for the workspace.
+
+**Give your agent one instruction**
+
+> Read https://sign.example.com/install.md and install SignKit for me. Verify the connection without sending anything.
+
+**Install the CLI, Skill and MCP connection together**
+
+```sh
+npx --yes https://sign.example.com/signkit-0.2.0.tgz setup
+```
+
+Requires Node 22.13+ on macOS, Linux or WSL and either Codex CLI or Claude Code. Pass `--client codex`, `--client claude` or `--client both` for unattended setup. Add `--dry-run --json` to preview the paths and endpoint. The installer checks the connection and installs under your home directory. It uses a versioned package hosted on your own instance. Restart your client with the environment variable available.
+
+**Install just the workflow**
+
+```sh
+npx skills add TommyZhang-z/signkit --skill signkit
+```
+
+This installs [the Skill](skills/signkit/SKILL.md) independently of the server connection. For manual MCP configuration, see [Agent access](#agent-access). Each deployment serves `/install.md`, `/skill.md`, `/llms.txt` and `/llms-full.txt`.
+
+## Work with local PDFs
+
+Use `~/.local/bin/signkit` if the executable is outside your PATH. These examples assume a signature on page 2. Inspect the actual PDF before choosing the coordinates. Both upload and prepare create new drafts.
+
+```sh
+signkit doctor --json
+signkit prepare ./NDA.pdf --name "Alex Example" --to alex@example.org --field 2,0.15,0.76,0.28,0.08 --json
+signkit list --json
+signkit status "$ID" --json
+signkit download "$ID" --out ./signed.pdf --json
+```
+
+After reviewing the recipient, fields and file, use `signkit send "$ID" --version "$UPDATED" --confirm` to email an invitation. Use the draft's `_id` and `updated` values. Add `--link-only` to activate without email and return the sensitive signing link. Only expose that output to the intended party. The CLI confirmation flag expresses the caller's intent. There is no independent approval gate.
+
+Use `signkit --help` for all commands. For a source checkout, run `node packages/cli/signkit.mjs doctor --url http://localhost:3000` with your development key. Use the deployment's `/install.md` for upgrade and removal instructions.
+
 ## Using the workspace
 
 1. Sign in with `SIGNKIT_OWNER_KEY`. Use the key for your own deployment.
@@ -30,7 +70,7 @@ bearer_token_env_var = "SIGNKIT_MCP_KEY"
 
 ## Development and deployment
 
-Use Node 24, npm and the Convex and Vercel CLIs. Run `npm ci` and `npx convex dev --once`. The postinstall script copies the matching PDF.js worker and resources into an ignored public directory. Convex provisions the URL in `.env.local`. Set APP_URL to http://localhost:3000 and add independent values for each SIGNKIT_* variable in [.env.example](.env.example). Generate each with `openssl rand -hex 32`.
+Use Node 24, npm and the Convex and Vercel CLIs. Run `npm ci` and `npx convex dev --once`. Set APP_URL in the build environment for each hosted deployment. The build packages the CLI and guides with this public origin. Run `npm run agents` to regenerate them separately. The postinstall script copies the matching PDF.js worker and resources into an ignored public directory. Convex provisions the URL in `.env.local`. Set APP_URL to http://localhost:3000 and add independent values for each SIGNKIT_* variable in [.env.example](.env.example). Generate each with `openssl rand -hex 32`.
 
 ```sh
 npm run secrets -- --file .env.local SIGNKIT_SERVICE_KEY APP_URL
@@ -59,6 +99,8 @@ Store a sending-only API key and a verified sender in .env.resend. Keep this fil
 For delivery tracking, register `https://<your-deployment>.convex.site/webhooks/resend` for email.delivered, email.bounced, email.complained and email.failed when a webhook slot is available. Save the corresponding [webhook signing secret](https://resend.com/docs/webhooks/verify-webhooks-requests) as RESEND_WEBHOOK_SECRET in .env.resend. Run `npm run secrets -- --file .env.resend --prod RESEND_WEBHOOK_SECRET`. Without this secret the endpoint returns 503. The receiver verifies the raw payload and matches the current invitation email ID. Previous reminder IDs are not tracked.
 
 ## Checks
+
+- `npm run test:cli` uses the local app to prepare, sign and retrieve a development PDF without email.
 
 - `npm test`, `npm run typecheck` and `npm run build` cover validation, placement, PDF stamping, sync script behavior and compilation.
 - With a running local server, `npm run check` checks login, access control, PDF assets and MCP. `node --env-file=.env.production.local scripts/check.mjs` checks production without creating documents or sending email.

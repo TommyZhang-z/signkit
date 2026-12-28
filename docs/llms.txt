@@ -1,0 +1,18 @@
+# SignKit
+
+> A private PDF signing workspace with a remote MCP server and a CLI for local file transfers. One sender prepares a request for one recipient. Only the recipient signs.
+
+## Connect
+
+- [Agent installation]({{ORIGIN}}/install.md): Setup, credentials, verification, upgrades and removal.
+- [Signing workflow]({{ORIGIN}}/skill.md): Draft preparation, field placement, approval and downloads.
+- [Full guide]({{ORIGIN}}/llms-full.txt): Combined setup and signing instructions.
+- [MCP server]({{ORIGIN}}/api/mcp): Streamable HTTP POST with bearer authentication. Never put a key in a URL.
+- [Workspace]({{ORIGIN}}): Sender login and manual PDF review.
+
+## Tools
+
+- Inspect with list_documents and get_document. Times are Unix milliseconds.
+- Draft with create_upload, create_draft and prepare_draft. Maximum 20 MB, 200 pages and 40 signature fields.
+- After sender approval use request_signature, signing_link, send_reminder and revoke_request as needed. Signing links are private bearer credentials.
+- Retrieve completed documents with download_signed_pdf. Verify their SHA-256 digest before archiving.

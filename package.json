@@ -1,6 +1,6 @@
 {
   "name": "signkit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -11,7 +11,11 @@
     "test": "tsx --test tests/*.test.ts",
     "secrets": "node scripts/convex-secrets.mjs",
     "check": "node --env-file=.env.local scripts/check.mjs",
-    "test:flow": "node --env-file=.env.local scripts/flow.mjs"
+    "test:flow": "node --env-file=.env.local scripts/flow.mjs",
+    "agents": "node scripts/agent-assets.mjs",
+    "predev": "node --env-file-if-exists=.env.local scripts/agent-assets.mjs",
+    "prebuild": "node --env-file-if-exists=.env.local scripts/agent-assets.mjs",
+    "test:cli": "node --env-file=.env.local scripts/cli-flow.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.1",

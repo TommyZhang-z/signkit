@@ -27,3 +27,9 @@ public/pdf/
 .dev.vars*
 secrets/
 private/
+
+# Generated per deployment
+public/signkit-*.tgz*
+public/skill.md
+public/install.md
+public/llms*.txt

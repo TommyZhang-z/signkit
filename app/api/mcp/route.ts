@@ -18,7 +18,7 @@ async function result(action: () => Promise<unknown>) {
   }
 }
 function server() {
-  const m = new McpServer({ name: "signkit", version: "0.1.0" });
+  const m = new McpServer({ name: "signkit", version: "0.2.0" });
   const id = b.idSchema;
   const readOnly = { readOnlyHint: true };
   m.registerTool(

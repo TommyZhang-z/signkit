@@ -1029,3 +1029,138 @@ aside .tabs {
 [hidden] {
   display: none !important;
 }
+.login-top,
+.agent-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.connect-trigger {
+  font-size: 13px;
+  background: transparent;
+  height: 36px;
+  padding: 0 12px;
+}
+.connect-trigger svg {
+  width: 16px;
+}
+.agent-dialog {
+  padding: 0;
+  max-width: min(460px, 92vw);
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: #fffefa;
+  color: var(--ink);
+  box-shadow: 0 25px 90px #26110044;
+}
+.agent-dialog::backdrop {
+  background: #231d166b;
+  backdrop-filter: blur(4px);
+}
+.agent-panel {
+  padding: 30px;
+}
+.agent-top {
+  margin-bottom: 16px;
+}
+.agent-top button {
+  padding: 8px;
+  color: var(--muted);
+  border-radius: 8px;
+}
+.agent-top button:hover {
+  background: #f1efeb;
+}
+.agent-icon {
+  display: grid;
+  place-items: center;
+  background: #ffeadf;
+  color: var(--accent);
+  border-radius: 12px;
+  width: 42px;
+  height: 42px;
+}
+.agent-icon svg {
+  width: 23px;
+  height: 23px;
+}
+.agent-guide h2 {
+  font-size: 25px;
+}
+.agent-options {
+  display: flex;
+  gap: 3px;
+  background: #f1efe9;
+  border-radius: 10px;
+  padding: 4px;
+  margin: 21px 0 15px;
+}
+.agent-options button {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  gap: 5px;
+  border-radius: 7px;
+  height: 34px;
+  color: var(--muted);
+}
+.agent-options button[aria-pressed="true"] {
+  background: white;
+  color: var(--ink);
+  box-shadow: 0 1px 3px #3620081a;
+}
+.agent-options svg {
+  width: 15px;
+}
+.agent-guide p {
+  margin: 0 0 16px;
+  font-size: 14px;
+}
+.agent-guide code {
+  user-select: all;
+  line-height: 1.65;
+  background: #292722;
+  color: #fff9ec;
+  padding: 16px;
+  border-radius: 10px;
+  margin: 0;
+  font-size: 13px;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+.agent-guide small {
+  margin-top: 18px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.agent-guide a {
+  color: #bc3912;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  text-decoration: none;
+  font-size: 13px;
+  margin-top: 10px;
+  font-weight: 550;
+}
+.agent-guide a:hover {
+  text-decoration: underline;
+}
+.agent-guide a svg {
+  width: 15px;
+}
+@media (max-width: 450px) {
+  .agent-panel,
+  .integrations article {
+    padding: 22px;
+  }
+  .agent-options button {
+    font-size: 12px;
+  }
+  .connect-trigger {
+    font-size: 12px;
+    padding: 0 10px;
+  }
+}

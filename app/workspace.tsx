@@ -29,14 +29,19 @@ import {
 import { Brand, request, err, Reader, Spinner, saveFile } from "./common";
 import { type Item, MAX, status } from "@/lib/model";
 
-export function Login() {
+import { ConnectAgent, AgentGuide } from "./connect";
+
+export function Login({ origin }: { origin: string }) {
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [visible, show] = useState(false);
   return (
     <div className="login">
       <div className="left">
-        <Brand />
+        <div className="login-top">
+          <Brand />
+          <ConnectAgent origin={origin} />
+        </div>
         <form
           className="welcome"
           onSubmit={async (e) => {
@@ -197,7 +202,7 @@ async function sample() {
   });
 }
 const tabs = ["All", "Draft", "Waiting", "Completed", "Revoked", "Expired"];
-export function Workspace() {
+export function Workspace({ origin }: { origin: string }) {
   const [items, setItems] = useState<Item[]>([]),
     [loading, load] = useState(true),
     [emailReady, email] = useState(false);
@@ -508,26 +513,7 @@ export function Workspace() {
           <div className="integrations">
             <article>
               <Plug />
-              <h2>Agent access</h2>
-              <p>
-                Connect a Streamable HTTP MCP client using your private bearer
-                key, SIGNKIT_MCP_KEY.
-              </p>
-              <code>{location.origin}/api/mcp</code>
-              <button
-                className="outline"
-                onClick={() =>
-                  run(async () => {
-                    await navigator.clipboard.writeText(
-                      location.origin + "/api/mcp",
-                    );
-                    notify("MCP address copied");
-                  })
-                }
-              >
-                <Copy />
-                Copy endpoint
-              </button>
+              <AgentGuide origin={origin} />
             </article>
             <article>
               <Mail />

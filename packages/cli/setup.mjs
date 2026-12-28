@@ -1,0 +1,240 @@
+import { spawnSync } from "node:child_process";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import {
+  readFile,
+  mkdir,
+  lstat,
+  readlink,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { createInterface } from "node:readline/promises";
+import meta from "./package.json" with { type: "json" };
+
+const skillFiles = ["SKILL.md", "agents/openai.yaml"];
+const cliFiles = ["package.json", "setup.mjs", "signkit.mjs"];
+const digest = (buf) => createHash("sha256").update(buf).digest("hex");
+const exists = (path) =>
+  lstat(path).catch((e) => {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  });
+function execute(cmd, ...args) {
+  return spawnSync(cmd, args, {
+    encoding: "utf8",
+    timeout: 30000,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+}
+async function targets(choice, dryRun) {
+  const detected = ["codex", "claude"].filter(
+    (name) => execute(name, "--version").status === 0,
+  );
+  if (
+    !choice &&
+    detected.length === 2 &&
+    process.stdin.isTTY &&
+    !dryRun &&
+    !process.argv.includes("--json")
+  ) {
+    const rl = createInterface({
+      input: process.stdin,
+      output: process.stderr,
+    });
+    try {
+      choice = (
+        await rl.question("Install for codex, claude or both? ")
+      ).trim();
+    } finally {
+      rl.close();
+    }
+  }
+  if (!choice && detected.length === 1) choice = detected[0];
+  if (dryRun && !choice) return detected;
+  const clients = choice === "both" ? ["codex", "claude"] : [choice];
+  if (!choice || !clients.every((c) => detected.includes(c)))
+    throw new Error(
+      "Choose an installed CLI with --client codex, claude or both.",
+    );
+  return clients;
+}
+function registration(client, endpoint) {
+  const codex = client === "codex";
+  const found = execute(
+    client,
+    "mcp",
+    "get",
+    "signkit",
+    ...(codex ? ["--json"] : []),
+  );
+  if (found.status !== 0) {
+    if (found.error)
+      throw new Error("Cannot check " + client + " configuration.");
+    if (
+      !/no mcp server|not found|does not exist|no server found|no server named/i.test(
+        found.stdout + found.stderr,
+      )
+    )
+      throw new Error(
+        "Check " + client + " mcp get signkit before installing.",
+      );
+    return false;
+  }
+  if (codex) {
+    const config = JSON.parse(found.stdout);
+    if (
+      config.enabled &&
+      config.transport.url === endpoint &&
+      config.transport.bearer_token_env_var === "SIGNKIT_MCP_KEY"
+    )
+      return true;
+  } else if (
+    found.stdout.split("\n").some((l) => l.trim() === "URL: " + endpoint) &&
+    found.stdout.includes("Scope: User config") &&
+    (found.stdout.includes("Bearer " + process.env.SIGNKIT_MCP_KEY) ||
+      found.stdout.includes("Bearer ${SIGNKIT_MCP_KEY}"))
+  )
+    return true;
+  throw new Error(
+    "A different signkit registration exists in " +
+      client +
+      ". Review it before changing it.",
+  );
+}
+function register(client, endpoint) {
+  const result =
+    client === "codex"
+      ? execute(
+          "codex",
+          "mcp",
+          "add",
+          "signkit",
+          "--url",
+          endpoint,
+          "--bearer-token-env-var",
+          "SIGNKIT_MCP_KEY",
+        )
+      : execute(
+          "claude",
+          "mcp",
+          "add",
+          "--scope",
+          "user",
+          "--transport",
+          "http",
+          "signkit",
+          endpoint,
+          "--header",
+          "Authorization: Bearer ${SIGNKIT_MCP_KEY}",
+        );
+  if (result.status !== 0)
+    throw new Error(
+      "Could not add signkit to " +
+        client +
+        ". Check the client settings and retry setup.",
+    );
+}
+async function preflight(folder, newFiles) {
+  const current = await exists(folder);
+  if (!current) return;
+  if (!current.isDirectory())
+    throw new Error("Existing path is not a directory: " + folder);
+  let hashes = {};
+  try {
+    hashes = JSON.parse(
+      await readFile(join(folder, ".signkit-files.json"), "utf8"),
+    );
+  } catch (e) {
+    if (e.code !== "ENOENT") throw e;
+  }
+  for (const [name, bytes] of newFiles) {
+    const file = join(folder, name);
+    const stat = await exists(file);
+    if (!stat) continue;
+    if (!stat.isFile()) throw new Error("Cannot replace " + file);
+    const hash = digest(await readFile(file));
+    if (hash !== hashes[name] && hash !== digest(bytes))
+      throw new Error("Existing file differs. Review it first: " + file);
+  }
+}
+async function install(folder, files) {
+  const hashes = {};
+  for (const [name, bytes] of files) {
+    const path = join(folder, name);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, bytes, {
+      mode: name === "signkit.mjs" ? 0o755 : 0o644,
+    });
+    hashes[name] = digest(bytes);
+  }
+  await writeFile(join(folder, ".signkit-files.json"), JSON.stringify(hashes));
+}
+export async function setup({ origin, client, dryRun, verify }) {
+  const clients = await targets(client, dryRun);
+  const home = homedir();
+  const root = join(home, ".local", "share", "signkit");
+  const bin = join(home, ".local", "bin", "signkit");
+  const endpoint = origin + "/api/mcp";
+  const skills = clients.map((c) =>
+    join(
+      c === "codex"
+        ? process.env.CODEX_HOME || join(home, ".codex")
+        : process.env.CLAUDE_CONFIG_DIR || join(home, ".claude"),
+      "skills",
+      "signkit",
+    ),
+  );
+  const plan = { version: meta.version, clients, endpoint, bin, skills };
+  if (dryRun) return { ...plan, dryRun: true };
+  if (process.platform === "win32")
+    throw new Error(
+      "Use WSL for setup, or register the HTTP MCP server manually on Windows.",
+    );
+  const source = import.meta.dirname;
+  const packaged = await exists(join(source, "skill"));
+  const skillRoot = packaged
+    ? join(source, "skill")
+    : resolve(source, "../../skills/signkit");
+  const skill = await Promise.all(
+    skillFiles.map(async (f) => [f, await readFile(join(skillRoot, f))]),
+  );
+  const files = await Promise.all(
+    cliFiles.map(async (f) => [f, await readFile(join(source, f))]),
+  );
+  files.push(
+    ["instance.json", JSON.stringify({ origin })],
+    ...skill.map(([f, b]) => ["skill/" + f, b]),
+  );
+  const dest = join(root, "signkit.mjs");
+  const old = await exists(bin);
+  if (old && (!old.isSymbolicLink() || (await readlink(bin)) !== dest))
+    throw new Error("Refusing to replace an unrelated executable: " + bin);
+  if (
+    (await exists(join(root, "instance.json"))) &&
+    JSON.parse(await readFile(join(root, "instance.json"), "utf8")).origin !==
+      origin
+  )
+    throw new Error(
+      "Another SignKit instance is installed. Review the existing setup first.",
+    );
+  await preflight(root, files);
+  for (const folder of skills) await preflight(folder, skill);
+  const connected = await verify();
+  const missing = clients.filter((c) => !registration(c, endpoint));
+  for (const c of missing) register(c, endpoint);
+  await install(root, files);
+  await mkdir(dirname(bin), { recursive: true });
+  if (!old) await symlink(dest, bin);
+  for (const folder of skills) await install(folder, skill);
+  return {
+    ...plan,
+    ...connected,
+    added: missing,
+    next:
+      "Restart the selected clients with SIGNKIT_MCP_KEY set. Run " +
+      bin +
+      " doctor --json.",
+  };
+}

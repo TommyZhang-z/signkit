@@ -1,0 +1,4 @@
+interface:
+  display_name: "SignKit"
+  short_description: "Prepare PDFs and manage signature requests"
+  default_prompt: "Use $signkit to prepare a PDF signing request for my review."

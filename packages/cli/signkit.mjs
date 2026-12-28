@@ -1,0 +1,341 @@
+#!/usr/bin/env node
+import { parseArgs } from "node:util";
+import { readFile, writeFile, stat } from "node:fs/promises";
+import { basename, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { setup } from "./setup.mjs";
+import meta from "./package.json" with { type: "json" };
+
+const help = [
+  "SignKit " + meta.version + "   ·   Node 22.13+",
+  "signkit setup [--client codex|claude|both] [--dry-run]",
+  "signkit doctor | list | status [ID]",
+  "signkit upload FILE [--title TITLE]",
+  "signkit prepare FILE --name NAME --to EMAIL --field page,x,y,w,h [--field ...]",
+  "signkit send ID --version UPDATED --confirm [--link-only]",
+  "signkit remind ID --confirm | revoke ID --confirm | link ID --confirm",
+  "signkit download ID --out FILE",
+  "Use --json for machine output and --url ORIGIN for a trusted SignKit instance.",
+  "Set SIGNKIT_MCP_KEY in the process environment. Never pass it as an argument.",
+].join("\n");
+const str = { type: "string" },
+  flag = { type: "boolean" };
+const options = {
+  url: str,
+  client: str,
+  title: str,
+  name: str,
+  to: str,
+  field: { ...str, multiple: true },
+  out: str,
+  version: str,
+  json: flag,
+  confirm: flag,
+  "link-only": flag,
+  "dry-run": flag,
+  help: flag,
+};
+function check(condition, message) {
+  if (!condition) throw new Error(message);
+}
+async function baseURL(value) {
+  if (!value) {
+    try {
+      value = JSON.parse(
+        await readFile(new URL("./instance.json", import.meta.url), "utf8"),
+      ).origin;
+    } catch {}
+  }
+  check(value, "Provide --url https://your-host or set SIGNKIT_URL.");
+  const u = new URL(value);
+  check(
+    u.origin === value.replace(/\/$/, "") &&
+      (u.protocol === "https:" ||
+        (u.protocol === "http:" &&
+          ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname))),
+    "Use an HTTPS origin, or HTTP on localhost.",
+  );
+  return u.origin;
+}
+const tools = [
+  "list_documents",
+  "get_document",
+  "create_upload",
+  "create_draft",
+  "prepare_draft",
+  "request_signature",
+  "signing_link",
+  "send_reminder",
+  "revoke_request",
+  "download_signed_pdf",
+];
+async function connect(origin) {
+  const key = process.env.SIGNKIT_MCP_KEY?.trim();
+  check(
+    key,
+    "SIGNKIT_MCP_KEY is missing. Set it in the client environment and retry.",
+  );
+  const headers = {
+    "Content-Type": "application/json",
+    Authorization: "Bearer " + key,
+    Accept: "application/json, text/event-stream",
+  };
+  let counter = 0;
+  async function rpc(method, params, notify = false) {
+    const id = notify ? undefined : ++counter;
+    const res = await fetch(origin + "/api/mcp", {
+      method: "POST",
+      headers,
+      redirect: "error",
+      signal: AbortSignal.timeout(65000),
+      body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+    });
+    check(res.status !== 401, "SignKit rejected the MCP key.");
+    check(
+      res.ok,
+      "MCP HTTP " +
+        res.status +
+        ". Check document status before retrying any action.",
+    );
+    if (notify) return;
+    const data = await res.json();
+    check(
+      data.id === id && data.result && !data.error,
+      "MCP request failed. Check the arguments and current document version.",
+    );
+    return data.result;
+  }
+  const init = await rpc("initialize", {
+    protocolVersion: "2025-11-25",
+    capabilities: {},
+    clientInfo: { name: "signkit-cli", version: meta.version },
+  });
+  check(init.serverInfo?.name === "signkit", "Unexpected MCP server.");
+  headers["MCP-Protocol-Version"] = init.protocolVersion;
+  await rpc("notifications/initialized", {}, true);
+  return {
+    async doctor() {
+      const { tools: available } = await rpc("tools/list", {});
+      check(
+        tools.every((name) => available.some((t) => t.name === name)),
+        "Some required tools are unavailable.",
+      );
+      return {
+        connected: true,
+        origin,
+        version: init.serverInfo.version,
+        tools: available.length,
+      };
+    },
+    async call(name, args = {}) {
+      const response = await rpc("tools/call", { name, arguments: args });
+      const text = response.content?.[0]?.text;
+      check(!response.isError, text || "Tool failed.");
+      const result = response.structuredContent ?? JSON.parse(text);
+      check(!result.error, result.error);
+      return result;
+    },
+    async download(id, out) {
+      const { url, sha256 } = await this.call("download_signed_pdf", { id });
+      check(url === origin + "/api/download", "Unexpected download origin.");
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: headers.Authorization,
+        },
+        body: JSON.stringify({ id }),
+        redirect: "error",
+        signal: AbortSignal.timeout(65000),
+      });
+      check(
+        res.ok &&
+          res.headers.get("content-type")?.startsWith("application/pdf"),
+        "Download failed.",
+      );
+      const pdf = Buffer.from(await res.arrayBuffer());
+      check(
+        createHash("sha256").update(pdf).digest("hex") === sha256,
+        "Signed PDF checksum mismatch.",
+      );
+      await writeFile(out, pdf, { flag: "wx", mode: 0o600 });
+      return { file: resolve(out), sha256 };
+    },
+  };
+}
+function parseField(value) {
+  const parts = value.split(",");
+  const [page, x, y, w, h] = parts.map(Number);
+  check(
+    parts.length === 5 &&
+      parts.every((v) => v.trim() && Number.isFinite(Number(v))) &&
+      Number.isInteger(page) &&
+      page >= 1 &&
+      page <= 200 &&
+      x >= 0 &&
+      y >= 0 &&
+      w >= 0.05 &&
+      h >= 0.015 &&
+      x + w <= 1.00001 &&
+      y + h <= 1.00001,
+    "Use --field page,x,y,w,h with one-based pages and normalized coordinates.",
+  );
+  return { page, x, y, w, h };
+}
+async function create(client, path, values, prepare) {
+  const { name, to } = values,
+    fields = (values.field || []).map(parseField);
+  if (prepare)
+    check(
+      name?.trim() &&
+        name.length <= 160 &&
+        to &&
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to) &&
+        fields.length > 0 &&
+        fields.length <= 40,
+      "Specify --name, --to and 1–40 --field values.",
+    );
+  const title = (values.title ?? basename(path).replace(/\.pdf$/i, "")).trim();
+  check(title && title.length <= 160, "Provide a title of 1–160 characters.");
+  const info = await stat(path);
+  check(
+    info.isFile() && info.size <= 20 * 1024 ** 2,
+    "Choose a PDF of at most 20 MB.",
+  );
+  const bytes = await readFile(path);
+  check(bytes.subarray(0, 5).toString() === "%PDF-", "Choose a PDF.");
+  const { url } = await client.call("create_upload");
+  const target = new URL(url);
+  check(
+    target.protocol === "https:" ||
+      ["localhost", "127.0.0.1", "[::1]"].includes(target.hostname),
+    "Insecure upload target.",
+  );
+  const res = await fetch(target, {
+    method: "POST",
+    redirect: "error",
+    body: bytes,
+    headers: { "Content-Type": "application/pdf" },
+    signal: AbortSignal.timeout(65000),
+  });
+  check(res.ok, "Upload failed.");
+  const { storageId } = await res.json();
+  const doc = await client.call("create_draft", { title, storageId });
+  if (!prepare) return doc;
+  try {
+    return await client.call("prepare_draft", {
+      id: doc._id,
+      version: doc.updated,
+      title,
+      name: name.trim(),
+      email: to,
+      fields,
+    });
+  } catch {
+    throw new Error(
+      "Draft " +
+        doc._id +
+        " was created. Check its pages and recipient before editing it in SignKit.",
+    );
+  }
+}
+async function run() {
+  const {
+    values: v,
+    positionals: [command, arg, ...rest],
+  } = parseArgs({ options, allowPositionals: true });
+  if (!command || v.help || command === "help") return v.json ? { help } : help;
+  const args = {
+    setup: ["client", "dry-run"],
+    doctor: [],
+    list: [],
+    status: [],
+    upload: ["title"],
+    prepare: ["title", "field", "to", "name"],
+    send: ["confirm", "link-only", "version"],
+    link: ["confirm"],
+    remind: ["confirm"],
+    revoke: ["confirm"],
+    download: ["out"],
+  };
+  check(Object.hasOwn(args, command), "Unknown command. See signkit --help.");
+  check(
+    Object.keys(v).every((k) => ["url", "json", ...args[command]].includes(k)),
+    "Unexpected flag for " + command + ". See signkit --help.",
+  );
+  check(
+    !rest.length && (!["setup", "list", "doctor"].includes(command) || !arg),
+    "Unexpected arguments.",
+  );
+  if (!["setup", "list", "doctor", "status"].includes(command))
+    check(arg, "Missing file or document ID.");
+  if (["send", "remind", "revoke", "link"].includes(command))
+    check(v.confirm, "Review the request and specify --confirm.");
+  if (command === "send")
+    check(
+      Number.isSafeInteger(Number(v.version)) && Number(v.version) > 0,
+      "Provide --version from the reviewed draft updated value.",
+    );
+  if (command === "download") check(v.out, "Provide --out FILE.");
+  const origin = await baseURL(v.url || process.env.SIGNKIT_URL);
+  if (command === "setup")
+    return setup({
+      origin,
+      client: v.client,
+      dryRun: v["dry-run"],
+      verify: async () => (await connect(origin)).doctor(),
+    });
+  const c = await connect(origin);
+  switch (command) {
+    case "doctor":
+      return c.doctor();
+    case "list":
+    case "status":
+      return arg
+        ? c.call("get_document", { id: arg })
+        : c.call("list_documents");
+    case "prepare":
+    case "upload":
+      return create(c, arg, v, command === "prepare");
+    case "download":
+      return c.download(arg, v.out);
+    case "send": {
+      const r = await c.call("request_signature", {
+        id: arg,
+        version: Number(v.version),
+        sendEmail: !v["link-only"],
+        confirmed: true,
+      });
+      if (v["link-only"]) return r;
+      check(
+        r.email === "accepted",
+        "Check the request before retrying. Email acceptance was not confirmed.",
+      );
+      return { id: arg, email: r.email, expires: r.expires };
+    }
+    case "link":
+      return c.call("signing_link", { id: arg });
+    case "remind":
+      return c.call("send_reminder", { id: arg, confirmed: true });
+    case "revoke":
+      return c.call("revoke_request", { id: arg, confirmed: true });
+  }
+}
+const json = process.argv.includes("--json");
+try {
+  const result = await run();
+  if (json) console.log(JSON.stringify(result));
+  else if (typeof result === "string") console.log(result);
+  else if (Array.isArray(result)) console.table(result);
+  else console.log(JSON.stringify(result, null, 2));
+} catch (error) {
+  const message = (
+    error.code === "EEXIST"
+      ? "Destination already exists. Choose another path."
+      : error.message
+  ).replaceAll(process.env.SIGNKIT_MCP_KEY || "\0", "[redacted]");
+  console.error(
+    json ? JSON.stringify({ error: message }) : "SignKit: " + message,
+  );
+  process.exitCode = 1;
+}
