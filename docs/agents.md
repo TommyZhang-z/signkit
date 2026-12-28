@@ -28,10 +28,10 @@ For local PDF transfers, use an agent with binary HTTP support or a shell that c
 **Install the CLI, Skill and MCP connection together**
 
 ```sh
-npx --yes https://sign.example.com/signkit-0.4.0.tgz setup
+npx --yes --prefer-online https://sign.example.com/signkit-latest.tgz setup
 ```
 
-Requires Node 22.13+ on macOS, Linux or WSL and Codex CLI, Claude Code or Gemini CLI. Pass `--client codex`, `--client claude`, `--client gemini` or `--client all` for unattended setup. Add `--dry-run --json` to preview the paths and endpoint. The installer checks the connection and installs under your home directory. It uses a versioned package hosted on your own instance. Restart your client with the environment variable available.
+Requires Node 22.13+ on macOS, Linux or WSL and Codex CLI, Claude Code or Gemini CLI. Pass `--client codex`, `--client claude`, `--client gemini` or `--client all` for unattended setup. Add `--dry-run --json` to preview the paths and endpoint. The installer checks the connection and installs under your home directory. It uses the latest package hosted on your own instance. For a pinned version see its `/install.md`. Restart your client with the environment variable available.
 
 **Install just the workflow**
 

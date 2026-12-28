@@ -9,7 +9,6 @@ import {
   SquareTerminal,
   X,
 } from "lucide-react";
-import { version } from "../packages/cli/package.json";
 
 export function ConnectAgent({ origin }: { origin: string }) {
   const modal = useRef<HTMLDialogElement>(null);
@@ -72,7 +71,8 @@ export function AgentGuide({ origin }: { origin: string }) {
       icon: SquareTerminal,
       copy: "Copy command",
       help: "Run in a terminal with Node.js 22.13 or newer. Choose Codex, Claude Code, Gemini CLI or all detected clients.",
-      value: "npx --yes " + origin + "/signkit-" + version + ".tgz setup",
+      value:
+        "npx --yes --prefer-online " + origin + "/signkit-latest.tgz setup",
     },
   ];
   const choice = choices[current];

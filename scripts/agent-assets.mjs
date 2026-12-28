@@ -4,6 +4,7 @@ import {
   copyFileSync,
   writeFileSync,
   readFileSync,
+  readdirSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -33,38 +34,65 @@ if (meta.version !== app.version)
   throw new Error("Align CLI and app versions before building.");
 const out = resolve("public");
 const name = "signkit-" + meta.version + ".tgz";
-const stage = mkdtempSync(join(tmpdir(), "signkit-pack-"));
+const latest = "signkit-latest.tgz";
 const skill = readFileSync("skills/signkit/SKILL.md", "utf8");
-try {
-  mkdirSync(join(stage, "skill/agents"), { recursive: true });
-  for (const file of ["package.json", "signkit.mjs", "setup.mjs"])
-    copyFileSync("packages/cli/" + file, join(stage, file));
-  copyFileSync("LICENSE", join(stage, "LICENSE"));
-  writeFileSync(join(stage, "instance.json"), JSON.stringify({ origin }));
-  writeFileSync(join(stage, "skill/SKILL.md"), skill);
-  copyFileSync(
-    "skills/signkit/agents/openai.yaml",
-    join(stage, "skill/agents/openai.yaml"),
-  );
-  const [pack] = JSON.parse(
-    execFileSync("npm", ["pack", "--ignore-scripts", "--json", "--offline"], {
-      cwd: stage,
-      encoding: "utf8",
-    }),
-  );
-  const bytes = readFileSync(join(stage, pack.filename));
-  writeFileSync(join(out, name), bytes);
+
+function publish(filename, bytes) {
+  writeFileSync(join(out, filename), bytes);
   writeFileSync(
-    join(out, name + ".sha256"),
-    createHash("sha256").update(bytes).digest("hex") + "  " + name + "\n",
+    join(out, filename + ".sha256"),
+    createHash("sha256").update(bytes).digest("hex") + "  " + filename + "\n",
   );
-} finally {
-  rmSync(stage, { force: true, recursive: true });
+}
+
+const files = {
+  "packages/cli/package.json": "package.json",
+  "packages/cli/signkit.mjs": "signkit.mjs",
+  "packages/cli/setup.mjs": "setup.mjs",
+  LICENSE: "LICENSE",
+  "skills/signkit/SKILL.md": "skill/SKILL.md",
+  "skills/signkit/agents/openai.yaml": "skill/agents/openai.yaml",
+};
+function pack(version, archive) {
+  const root = mkdtempSync(join(tmpdir(), "signkit-pack-"));
+  try {
+    // Only source files are archived. Self-hosted builds must use their own origin.
+    if (archive)
+      execFileSync("tar", ["-xzf", archive, "-C", root, ...Object.keys(files)]);
+    const stage = join(root, "package");
+    mkdirSync(join(stage, "skill/agents"), { recursive: true });
+    for (const [source, dest] of Object.entries(files))
+      copyFileSync(archive ? join(root, source) : source, join(stage, dest));
+    writeFileSync(join(stage, "instance.json"), JSON.stringify({ origin }));
+    const [pack] = JSON.parse(
+      execFileSync("npm", ["pack", "--ignore-scripts", "--json", "--offline"], {
+        cwd: stage,
+        encoding: "utf8",
+      }),
+    );
+    if (pack.version !== version || pack.name !== meta.name)
+      throw Error("Unexpected CLI release: " + version);
+    return readFileSync(join(stage, pack.filename));
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+}
+const current = pack(meta.version);
+publish(name, current);
+publish(latest, current);
+for (const file of readdirSync("packages/releases")) {
+  const version = /^(\d+\.\d+\.\d+)\.tar\.gz$/.exec(file)?.[1];
+  if (!version || version === meta.version) continue;
+  publish(
+    "signkit-" + version + ".tgz",
+    pack(version, join("packages/releases", file)),
+  );
 }
 const page = (file) =>
   readFileSync("docs/" + file, "utf8")
     .replaceAll("{{ORIGIN}}", origin)
-    .replaceAll("{{TARBALL}}", origin + "/" + name);
+    .replaceAll("{{TARBALL}}", origin + "/" + name)
+    .replaceAll("{{LATEST}}", origin + "/" + latest);
 const guide = page("install.md"),
   index = page("llms.txt");
 for (const [file, body] of Object.entries({

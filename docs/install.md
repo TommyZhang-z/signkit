@@ -36,10 +36,10 @@ If the client already inherits SIGNKIT_MCP_KEY, omit the last two arguments. Cho
 The following setup is for Codex, Claude Code and Gemini CLI. Use Node 22.13+ with npm on macOS, Linux or WSL. Check the requested client with codex --version, claude --version or gemini --version. Use SIGNKIT_MCP_KEY in the environment for both setup and your client. If absent, ask the sender to set it privately. Never ask for an owner key or print environment values.
 
 ~~~sh
-npx --yes {{TARBALL}} setup --client codex
+npx --yes --prefer-online {{LATEST}} setup --client codex
 ~~~
 
-Substitute claude or gemini for codex, or use all for every detected CLI. The legacy both option selects Codex and Claude Code. Add --dry-run --json to inspect the plan without credentials or configuration changes. Download the package only from the trusted deployment. Its SHA-256 digest is at {{TARBALL}}.sha256.
+Substitute claude or gemini for codex, or use all for every detected CLI. The legacy both option selects Codex and Claude Code. Add --dry-run --json to inspect the plan without credentials or configuration changes. Download the package only from the trusted deployment. Verify the download against {{LATEST}}.sha256. For a pinned install use {{TARBALL}} and its matching {{TARBALL}}.sha256.
 
 Setup verifies the MCP handshake and tool list, adds a user-level signkit connection with an environment variable reference and installs the bundled skill into the selected client's skills directory. It installs the executable at ~/.local/bin/signkit. Use its absolute path if the directory is outside PATH. Existing conflicting configurations require manual review. Run setup again after resolving a conflict.
 

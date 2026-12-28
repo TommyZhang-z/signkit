@@ -18,6 +18,17 @@ Set `APP_URL` in the build environment for each hosted deployment. The build pac
 
 Keep credentials, signed PDFs, audit exports and signing links out of version control and public issue reports. Use synthetic documents for testing.
 
+## Preserve existing installer links
+
+Before bumping the CLI version, archive the source of the outgoing release. From a clean checkout of its release commit, run
+
+```sh
+version=$(node -p "require('./packages/cli/package.json').version")
+git archive --format=tar.gz --output="packages/releases/$version.tar.gz" HEAD LICENSE packages/cli/package.json packages/cli/setup.mjs packages/cli/signkit.mjs skills/signkit/SKILL.md skills/signkit/agents/openai.yaml
+```
+
+Commit the source archive with the version bump and add the version to the installer test. The build recreates historical installers for each deployment, including its own origin and checksums. The 0.3.0 archive comes from commit `54c2d1d`. Never archive credentials or an instance-specific package.
+
 ## Checks
 
 - `npm run test:cli` uses the local app to prepare, sign and retrieve a development PDF without email.
