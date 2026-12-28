@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
@@ -29,12 +30,12 @@ function execute(cmd, ...args) {
   });
 }
 async function targets(choice, dryRun) {
-  const detected = ["codex", "claude"].filter(
+  const detected = ["codex", "claude", "gemini"].filter(
     (name) => execute(name, "--version").status === 0,
   );
   if (
     !choice &&
-    detected.length === 2 &&
+    detected.length > 1 &&
     process.stdin.isTTY &&
     !dryRun &&
     !process.argv.includes("--json")
@@ -45,7 +46,7 @@ async function targets(choice, dryRun) {
     });
     try {
       choice = (
-        await rl.question("Install for codex, claude or both? ")
+        await rl.question("Install for " + detected.join(", ") + " or all? ")
       ).trim();
     } finally {
       rl.close();
@@ -53,14 +54,43 @@ async function targets(choice, dryRun) {
   }
   if (!choice && detected.length === 1) choice = detected[0];
   if (dryRun && !choice) return detected;
-  const clients = choice === "both" ? ["codex", "claude"] : [choice];
-  if (!choice || !clients.every((c) => detected.includes(c)))
+  const clients =
+    choice === "all"
+      ? detected
+      : choice === "both"
+        ? ["codex", "claude"]
+        : [choice];
+  if (!choice || !clients.length || !clients.every((c) => detected.includes(c)))
     throw new Error(
-      "Choose an installed CLI with --client codex, claude or both.",
+      "Choose an installed CLI with --client codex, claude, gemini or all.",
     );
   return clients;
 }
 function registration(client, endpoint) {
+  if (client === "gemini") {
+    let existing;
+    try {
+      const settings = join(
+        process.env.GEMINI_CLI_HOME || homedir(),
+        ".gemini",
+        "settings.json",
+      );
+      existing = JSON.parse(readFileSync(settings, "utf8")).mcpServers?.signkit;
+    } catch (e) {
+      if (e.code === "ENOENT") return false;
+      throw new Error("Review Gemini user settings before installing.");
+    }
+    if (!existing) return false;
+    if (
+      (existing.httpUrl === endpoint ||
+        (existing.type === "http" && existing.url === endpoint)) &&
+      existing.headers?.Authorization === "Bearer ${SIGNKIT_MCP_KEY}"
+    )
+      return true;
+    throw new Error(
+      "Review the existing signkit registration in Gemini before changing it.",
+    );
+  }
   const codex = client === "codex";
   const found = execute(
     client,
@@ -105,30 +135,44 @@ function registration(client, endpoint) {
 }
 function register(client, endpoint) {
   const result =
-    client === "codex"
+    client === "gemini"
       ? execute(
-          "codex",
-          "mcp",
-          "add",
-          "signkit",
-          "--url",
-          endpoint,
-          "--bearer-token-env-var",
-          "SIGNKIT_MCP_KEY",
-        )
-      : execute(
-          "claude",
+          "gemini",
           "mcp",
           "add",
           "--scope",
           "user",
           "--transport",
           "http",
-          "signkit",
-          endpoint,
           "--header",
           "Authorization: Bearer ${SIGNKIT_MCP_KEY}",
-        );
+          "signkit",
+          endpoint,
+        )
+      : client === "codex"
+        ? execute(
+            "codex",
+            "mcp",
+            "add",
+            "signkit",
+            "--url",
+            endpoint,
+            "--bearer-token-env-var",
+            "SIGNKIT_MCP_KEY",
+          )
+        : execute(
+            "claude",
+            "mcp",
+            "add",
+            "--scope",
+            "user",
+            "--transport",
+            "http",
+            "signkit",
+            endpoint,
+            "--header",
+            "Authorization: Bearer ${SIGNKIT_MCP_KEY}",
+          );
   if (result.status !== 0)
     throw new Error(
       "Could not add signkit to " +
@@ -181,7 +225,9 @@ export async function setup({ origin, client, dryRun, verify }) {
     join(
       c === "codex"
         ? process.env.CODEX_HOME || join(home, ".codex")
-        : process.env.CLAUDE_CONFIG_DIR || join(home, ".claude"),
+        : c === "gemini"
+          ? join(process.env.GEMINI_CLI_HOME || home, ".gemini")
+          : process.env.CLAUDE_CONFIG_DIR || join(home, ".claude"),
       "skills",
       "signkit",
     ),

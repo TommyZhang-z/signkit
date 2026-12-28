@@ -9,7 +9,7 @@ Use the configured SignKit MCP server for workspace actions and the signkit CLI 
 
 ## Connect
 
-If the connection is missing, follow the user's instance-specific /install.md. Keep SIGNKIT_MCP_KEY in the client environment. Do not request it in chat, read credential files into context or pass secrets in command arguments. Use signkit doctor --json for a read-only check.
+If the connection is missing, follow the user's instance-specific /install.md. Keep SIGNKIT_MCP_KEY in the client environment. Do not request it in chat, read credential files into context or pass secrets in command arguments. Check the MCP connection with get_usage or run signkit doctor --json. A desktop MCP connection alone does not grant access to local PDFs. If there is no CLI or binary HTTP support, ask for an existing draft ID. Never request a public link to a private document.
 
 ## Prepare a request
 

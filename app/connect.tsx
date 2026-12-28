@@ -51,10 +51,17 @@ export function AgentGuide({ origin }: { origin: string }) {
   const [feedback, setFeedback] = useState("");
   const choices = [
     {
+      label: "MCP",
+      icon: Plug,
+      copy: "Copy endpoint",
+      help: "Add this server in your desktop agent. Choose Streamable HTTP and enter your own sk_ key in the bearer token field.",
+      value: origin + "/api/mcp",
+    },
+    {
       label: "Agent",
       icon: Bot,
       copy: "Copy prompt",
-      help: "Paste this prompt into Codex or Claude Code to install the CLI, Skill and MCP connection.",
+      help: "For Codex, Claude Code or Gemini CLI, paste this prompt to set up MCP and local PDF tools.",
       value:
         "Read " +
         origin +
@@ -64,15 +71,8 @@ export function AgentGuide({ origin }: { origin: string }) {
       label: "Terminal",
       icon: SquareTerminal,
       copy: "Copy command",
-      help: "Run in a terminal with Node.js 22.13 or newer. Choose Codex, Claude Code or both during setup.",
+      help: "Run in a terminal with Node.js 22.13 or newer. Choose Codex, Claude Code, Gemini CLI or all detected clients.",
       value: "npx --yes " + origin + "/signkit-" + version + ".tgz setup",
-    },
-    {
-      label: "MCP",
-      icon: Plug,
-      copy: "Copy endpoint",
-      help: "Use this Streamable HTTP endpoint in a compatible client. Configure bearer authentication separately.",
-      value: origin + "/api/mcp",
     },
   ];
   const choice = choices[current];
@@ -132,11 +132,20 @@ export function AgentGuide({ origin }: { origin: string }) {
         <small role="alert">{feedback}</small>
       )}
       <small>
-        <strong>SIGNKIT_MCP_KEY</strong> gives sender access. Set it in the
-        client environment and keep it out of chat.
+        {current === 0 ? (
+          <>
+            For custom headers use <strong>Authorization</strong> with{" "}
+            <strong>Bearer sk_…</strong>. Test with <strong>get_usage</strong>.
+          </>
+        ) : (
+          <>
+            Set <strong>SIGNKIT_MCP_KEY</strong> in the client environment.
+          </>
+        )}{" "}
+        Keep keys out of chat.
       </small>
       <a href="/install.md" target="_blank" rel="noreferrer">
-        Installation guide <ArrowUpRight />
+        Desktop &amp; stdio guide <ArrowUpRight />
       </a>
     </div>
   );

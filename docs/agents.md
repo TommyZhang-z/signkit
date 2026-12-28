@@ -1,6 +1,25 @@
 # Connect an agent
 
-Open **Connect agent** on your SignKit login page to copy a prompt or setup command for your own deployment. Replace `sign.example.com` below with the instance you trust. The CLI and the chosen client need `SIGNKIT_MCP_KEY` in their environment. Never paste the key into chat. Ask the operator for a private TXT export containing `SIGNKIT_URL` and `SIGNKIT_MCP_KEY`. Operators can [create an account](accounts.md) for each user.
+## Connect a desktop agent
+
+Ask the operator for a private [account TXT](accounts.md). Open **Connect agent** on the SignKit sign-in page. In your desktop app, add a remote MCP server with these settings.
+
+| Setting | Value |
+| --- | --- |
+| Transport | Streamable HTTP |
+| URL | Your SignKit origin followed by `/api/mcp` |
+| Bearer token | The `sk_` value from your private TXT |
+| Custom header if there is no token field | `Authorization` set to `Bearer <your key>` |
+
+Test with `get_usage`. Keep secrets out of prompts. Only use a client you trust to send invitations and read private documents. You can switch models within a client that keeps the same tools enabled.
+
+For desktop clients with local MCP commands only, use the **stdio** example at your deployment's `/install.md`. It uses Node.js and the account TXT to forward requests to the same endpoint. Clients that only accept OAuth or built-in integrations need a different client. A desktop app may restrict local files even when it supports MCP.
+
+豆包工作桌面端可按[火山引擎的连接器示例](https://docs.volcengine.com/docs/veknow-private/cli-mcp-service?lang=zh)新建自定义连接器，填写上面的地址和请求头。普通豆包需先确认当前版本开放了自定义 MCP。不要把 TXT 上传给模型。
+
+## Optional local tooling
+
+For local PDF transfers, use an agent with binary HTTP support or a shell that can run the CLI. Set `SIGNKIT_MCP_KEY` in the client environment. Replace `sign.example.com` with your own instance.
 
 **Give your agent one instruction**
 
@@ -9,10 +28,10 @@ Open **Connect agent** on your SignKit login page to copy a prompt or setup comm
 **Install the CLI, Skill and MCP connection together**
 
 ```sh
-npx --yes https://sign.example.com/signkit-0.3.0.tgz setup
+npx --yes https://sign.example.com/signkit-0.4.0.tgz setup
 ```
 
-Requires Node 22.13+ on macOS, Linux or WSL and either Codex CLI or Claude Code. Pass `--client codex`, `--client claude` or `--client both` for unattended setup. Add `--dry-run --json` to preview the paths and endpoint. The installer checks the connection and installs under your home directory. It uses a versioned package hosted on your own instance. Restart your client with the environment variable available.
+Requires Node 22.13+ on macOS, Linux or WSL and Codex CLI, Claude Code or Gemini CLI. Pass `--client codex`, `--client claude`, `--client gemini` or `--client all` for unattended setup. Add `--dry-run --json` to preview the paths and endpoint. The installer checks the connection and installs under your home directory. It uses a versioned package hosted on your own instance. Restart your client with the environment variable available.
 
 **Install just the workflow**
 

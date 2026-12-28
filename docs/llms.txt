@@ -4,10 +4,10 @@
 
 ## Connect
 
-- [Agent installation]({{ORIGIN}}/install.md): Setup, credentials, verification, upgrades and removal.
+- [Agent installation]({{ORIGIN}}/install.md): Desktop HTTP or local stdio setup, credentials and verification.
 - [Signing workflow]({{ORIGIN}}/skill.md): Draft preparation, field placement, approval and downloads.
 - [Full guide]({{ORIGIN}}/llms-full.txt): Combined setup and signing instructions.
-- [MCP server]({{ORIGIN}}/api/mcp): Streamable HTTP POST with bearer authentication. Never put a key in a URL.
+- [MCP server]({{ORIGIN}}/api/mcp): Streamable HTTP POST with bearer authentication. Check your connection with get_usage. Never put a key in a URL.
 - [Workspace]({{ORIGIN}}): Sender login and manual PDF review.
 
 ## Tools

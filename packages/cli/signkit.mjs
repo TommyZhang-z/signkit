@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { parseArgs } from "node:util";
+import { createInterface } from "node:readline";
+import { parseArgs, parseEnv } from "node:util";
 import { open, readFile, writeFile, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { createHash } from "node:crypto";
@@ -8,7 +9,8 @@ import meta from "./package.json" with { type: "json" };
 
 const help = [
   "SignKit " + meta.version + "   ·   Node 22.13+",
-  "signkit setup [--client codex|claude|both] [--dry-run]",
+  "signkit mcp [--credentials FILE.txt]   (local stdio to remote HTTPS)",
+  "signkit setup [--client codex|claude|gemini|all|both] [--dry-run]",
   "signkit doctor | usage | list | status [ID]",
   "signkit create-account NAME --quota-mib NUMBER|unlimited --out FILE.txt --confirm (owner only)",
   "signkit upload FILE [--title TITLE]",
@@ -23,6 +25,7 @@ const str = { type: "string" },
   flag = { type: "boolean" };
 const options = {
   url: str,
+  credentials: str,
   "quota-mib": str,
   client: str,
   title: str,
@@ -71,8 +74,8 @@ const tools = [
   "revoke_request",
   "download_signed_pdf",
 ];
-async function connect(origin) {
-  const key = process.env.SIGNKIT_MCP_KEY?.trim();
+// Both CLI operations and stdio use the same stateless SignKit HTTP endpoint.
+function transport(origin, key = process.env.SIGNKIT_MCP_KEY?.trim()) {
   check(
     key,
     "SIGNKIT_MCP_KEY is missing. Set it in the client environment and retry.",
@@ -82,15 +85,13 @@ async function connect(origin) {
     Authorization: "Bearer " + key,
     Accept: "application/json, text/event-stream",
   };
-  let counter = 0;
-  async function rpc(method, params, notify = false) {
-    const id = notify ? undefined : ++counter;
+  const post = async (message) => {
     const res = await fetch(origin + "/api/mcp", {
       method: "POST",
       headers,
       redirect: "error",
       signal: AbortSignal.timeout(65000),
-      body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+      body: JSON.stringify(message),
     });
     check(res.status !== 401, "SignKit rejected the MCP key.");
     check(
@@ -99,8 +100,85 @@ async function connect(origin) {
         res.status +
         ". Check document status before retrying any action.",
     );
-    if (notify) return;
+    if (message.id === undefined) return;
     const data = await res.json();
+    check(
+      data.jsonrpc === "2.0" && data.id === message.id,
+      "Invalid MCP reply.",
+    );
+    if (
+      message.method === "initialize" &&
+      typeof data.result?.protocolVersion === "string"
+    )
+      headers["MCP-Protocol-Version"] = data.result.protocolVersion;
+    return data;
+  };
+  return { post, headers };
+}
+async function bridge(origin, file) {
+  let key;
+  if (file) {
+    const values = parseEnv(await readFile(file, "utf8"));
+    check(
+      values.SIGNKIT_URL === origin &&
+        /^sk_[0-9a-f]{64}$/.test(values.SIGNKIT_MCP_KEY ?? ""),
+      "Use a private SignKit TXT for this server.",
+    );
+    key = values.SIGNKIT_MCP_KEY;
+  }
+  const { post } = transport(origin, key);
+  const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  const send = (data) => process.stdout.write(JSON.stringify(data) + "\n");
+  for await (const line of lines) {
+    if (!line.trim()) continue;
+    let request;
+    try {
+      request = JSON.parse(line);
+    } catch {
+      send({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32700, message: "Invalid JSON" },
+      });
+      continue;
+    }
+    if (
+      request?.jsonrpc !== "2.0" ||
+      typeof request.method !== "string" ||
+      (request.id !== undefined &&
+        !["string", "number"].includes(typeof request.id))
+    ) {
+      send({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32600, message: "Invalid MCP request" },
+      });
+      continue;
+    }
+    try {
+      const response = await post(request);
+      if (response) send(response);
+    } catch {
+      if (request.id !== undefined)
+        send({
+          jsonrpc: "2.0",
+          id: request.id,
+          error: {
+            code: -32000,
+            message:
+              "SignKit connection failed. Check the endpoint, key and document status before retrying.",
+          },
+        });
+    }
+  }
+}
+async function connect(origin) {
+  const { post, headers } = transport(origin);
+  let counter = 0;
+  async function rpc(method, params, notify = false) {
+    const id = notify ? undefined : ++counter;
+    const data = await post({ jsonrpc: "2.0", id, method, params });
+    if (notify) return;
     check(
       data.id === id && data.result && !data.error,
       "MCP request failed. Check the arguments and current document version.",
@@ -113,7 +191,7 @@ async function connect(origin) {
     clientInfo: { name: "signkit-cli", version: meta.version },
   });
   check(init.serverInfo?.name === "signkit", "Unexpected MCP server.");
-  headers["MCP-Protocol-Version"] = init.protocolVersion;
+
   await rpc("notifications/initialized", {}, true);
   return {
     async doctor() {
@@ -251,6 +329,7 @@ async function run() {
   } = parseArgs({ options, allowPositionals: true });
   if (!command || v.help || command === "help") return v.json ? { help } : help;
   const args = {
+    mcp: ["credentials"],
     setup: ["client", "dry-run"],
     doctor: [],
     usage: [],
@@ -272,10 +351,10 @@ async function run() {
   );
   check(
     !rest.length &&
-      (!["setup", "usage", "list", "doctor"].includes(command) || !arg),
+      (!["mcp", "setup", "usage", "list", "doctor"].includes(command) || !arg),
     "Unexpected arguments.",
   );
-  if (!["setup", "usage", "list", "doctor", "status"].includes(command))
+  if (!["mcp", "setup", "usage", "list", "doctor", "status"].includes(command))
     check(arg, "Missing file or document ID.");
   if (["send", "remind", "revoke", "link"].includes(command))
     check(v.confirm, "Review the request and specify --confirm.");
@@ -331,6 +410,7 @@ async function run() {
     }
   }
   const origin = await baseURL(v.url || process.env.SIGNKIT_URL);
+  if (command === "mcp") return bridge(origin, v.credentials);
   if (command === "setup")
     return setup({
       origin,
@@ -379,7 +459,9 @@ async function run() {
 const json = process.argv.includes("--json");
 try {
   const result = await run();
-  if (json) console.log(JSON.stringify(result));
+  if (result === undefined) {
+    /* stdio already wrote the JSON-RPC replies. */
+  } else if (json) console.log(JSON.stringify(result));
   else if (typeof result === "string") console.log(result);
   else if (Array.isArray(result)) console.table(result);
   else console.log(JSON.stringify(result, null, 2));

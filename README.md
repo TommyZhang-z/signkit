@@ -34,7 +34,7 @@ After [setup](docs/self-host.md), sign in with your owner key.
 
 ## Use your agent
 
-Choose **Connect agent** on the sign-in page, then try a prompt like this in Codex or Claude Code.
+Choose **Connect agent** and add the MCP URL and your private bearer token to your desktop agent. With local PDF access, try this prompt.
 
 > Prepare NDA.pdf for Alex at alex@example.org. Place a signature box on the last page. Wait for my approval before sending.
 
@@ -43,3 +43,12 @@ Choose **Connect agent** on the sign-in page, then try a prompt like this in Cod
 Next.js and TypeScript power the app. Convex stores files and runs background jobs. Resend handles optional email invitations.
 
 [Accounts and quotas](docs/accounts.md) · [CLI and MCP](docs/agents.md#work-with-local-pdfs) · [Development](docs/development.md) · [Deployment](docs/self-host.md)
+
+## Latest updates
+
+### 2026-12-28
+
+- **Added** Desktop agents can connect through a local stdio command using a private account TXT. Setup now includes Gemini CLI.
+- **Improved** Connect agent shows the remote MCP endpoint first.
+
+[Release notes](docs/releases/release-notes.md)
