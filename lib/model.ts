@@ -12,6 +12,7 @@ export function status(d: Item) {
     completed: "Completed",
     draft: "Draft",
     void: "Revoked",
+    expired: "Expired",
   }[d.state];
 }
 export const MAX = 20 * 1024 * 1024;

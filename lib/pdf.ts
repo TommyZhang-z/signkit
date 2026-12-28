@@ -1,4 +1,5 @@
 import { PDFDocument, degrees } from "pdf-lib";
+import { PDF } from "@libpdf/core";
 import type { Field } from "./model";
 import sharp from "sharp";
 import { createHash } from "node:crypto";
@@ -57,20 +58,54 @@ export async function stamp(bytes: Buffer, fields: Field[], signature: string) {
     !data.some((a, i) => i % 4 === 3 && a > 64 && data[i - 1] < 245)
   )
     throw new Problem("Add your signature before continuing.");
-  const png = await input.png().toBuffer();
-  const pdf = await inspect(bytes);
-  const image = await pdf.embedPng(png);
+  const png = await input
+    .resize({
+      width: 900,
+      height: 320,
+      fit: "inside",
+      withoutEnlargement: true,
+    })
+    .png()
+    .toBuffer();
+  const pdf = await incremental(bytes);
+  const image = pdf.embedPng(png);
   for (const field of fields) {
     const page = pdf.getPage(field.page - 1);
-    page.drawImage(
-      image,
-      placement(
-        field,
-        page.getCropBox(),
-        page.getRotation().angle,
-        image.width / image.height,
-      ),
+    if (!page) throw new Problem("Invalid page.");
+    const pos = placement(
+      field,
+      page.getCropBox(),
+      page.rotation,
+      image.aspectRatio,
     );
+    page.drawImage(image, {
+      ...pos,
+      rotate: { angle: pos.rotate.angle, origin: { x: pos.x, y: pos.y } },
+    });
   }
-  return Buffer.from(await pdf.save());
+  const result = Buffer.from(await pdf.save({ incremental: true }));
+  if (
+    !result.subarray(0, bytes.length).equals(bytes) ||
+    result.length <= bytes.length ||
+    result.length - bytes.length > 1048576
+  )
+    throw new Problem(
+      "Cannot sign this PDF incrementally. Re-export the PDF and try again.",
+    );
+  return result;
+}
+export async function incremental(bytes: Buffer) {
+  try {
+    const pdf = await PDF.load(new Uint8Array(bytes));
+    if (!pdf.canSaveIncrementally()) return pdf;
+  } catch {}
+  throw new Problem(
+    "This PDF cannot be updated incrementally. Re-export it before sending.",
+  );
+}
+export function reconstruct(original: Buffer, delta: Buffer, expected: string) {
+  const output = Buffer.concat([original, delta]);
+  if (hash(output) !== expected)
+    throw new Problem("Signed PDF integrity check failed.");
+  return output;
 }

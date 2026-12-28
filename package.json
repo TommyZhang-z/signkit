@@ -1,6 +1,6 @@
 {
   "name": "signkit",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -20,6 +20,7 @@
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.1",
     "@fontsource/caveat": "^6.0.1",
+    "@libpdf/core": "0.5.4",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "convex": "^1.52.0",
     "lucide-react": "^1.96.0",
@@ -37,6 +38,7 @@
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "convex-test": "^0.0.76",
     "prettier": "^3.10.3",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3"

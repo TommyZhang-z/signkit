@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
-import { readFile, writeFile, stat } from "node:fs/promises";
+import { open, readFile, writeFile, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { setup } from "./setup.mjs";
@@ -9,7 +9,8 @@ import meta from "./package.json" with { type: "json" };
 const help = [
   "SignKit " + meta.version + "   ·   Node 22.13+",
   "signkit setup [--client codex|claude|both] [--dry-run]",
-  "signkit doctor | list | status [ID]",
+  "signkit doctor | usage | list | status [ID]",
+  "signkit create-account NAME --quota-mib NUMBER|unlimited --out FILE.txt --confirm (owner only)",
   "signkit upload FILE [--title TITLE]",
   "signkit prepare FILE --name NAME --to EMAIL --field page,x,y,w,h [--field ...]",
   "signkit send ID --version UPDATED --confirm [--link-only]",
@@ -22,6 +23,7 @@ const str = { type: "string" },
   flag = { type: "boolean" };
 const options = {
   url: str,
+  "quota-mib": str,
   client: str,
   title: str,
   name: str,
@@ -218,7 +220,10 @@ async function create(client, path, values, prepare) {
     headers: { "Content-Type": "application/pdf" },
     signal: AbortSignal.timeout(65000),
   });
-  check(res.ok, "Upload failed.");
+  check(
+    res.ok,
+    res.status === 413 ? "Storage quota exceeded." : "Upload failed.",
+  );
   const { storageId } = await res.json();
   const doc = await client.call("create_draft", { title, storageId });
   if (!prepare) return doc;
@@ -248,6 +253,8 @@ async function run() {
   const args = {
     setup: ["client", "dry-run"],
     doctor: [],
+    usage: [],
+    "create-account": ["quota-mib", "out", "confirm"],
     list: [],
     status: [],
     upload: ["title"],
@@ -264,10 +271,11 @@ async function run() {
     "Unexpected flag for " + command + ". See signkit --help.",
   );
   check(
-    !rest.length && (!["setup", "list", "doctor"].includes(command) || !arg),
+    !rest.length &&
+      (!["setup", "usage", "list", "doctor"].includes(command) || !arg),
     "Unexpected arguments.",
   );
-  if (!["setup", "list", "doctor", "status"].includes(command))
+  if (!["setup", "usage", "list", "doctor", "status"].includes(command))
     check(arg, "Missing file or document ID.");
   if (["send", "remind", "revoke", "link"].includes(command))
     check(v.confirm, "Review the request and specify --confirm.");
@@ -277,6 +285,51 @@ async function run() {
       "Provide --version from the reviewed draft updated value.",
     );
   if (command === "download") check(v.out, "Provide --out FILE.");
+  if (command === "create-account") {
+    check(
+      !v.url && process.env.APP_URL && process.env.SIGNKIT_OWNER_KEY,
+      "Use APP_URL and SIGNKIT_OWNER_KEY from the private operator environment. Do not override --url.",
+    );
+    const origin = await baseURL(process.env.APP_URL);
+    check(
+      v.confirm && v.out?.endsWith(".txt"),
+      "Review the account and provide --out FILE.txt and --confirm.",
+    );
+    const q = v["quota-mib"];
+    check(
+      q === "unlimited" || /^\d{1,8}$/.test(q ?? ""),
+      "Specify --quota-mib NUMBER or unlimited.",
+    );
+    const file = await open(v.out, "wx", 0o600);
+    try {
+      const res = await fetch(origin + "/api/admin", {
+        method: "POST",
+        redirect: "error",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + process.env.SIGNKIT_OWNER_KEY,
+        },
+        body: JSON.stringify({
+          op: "create",
+          name: arg,
+          quota: q === "unlimited" ? null : Number(q) * 1048576,
+        }),
+      });
+      check(
+        res.ok && res.headers.get("content-type")?.startsWith("text/plain"),
+        "Account creation failed. Check Settings before retrying.",
+      );
+      const text = await res.text();
+      check(
+        /^SIGNKIT_MCP_KEY=sk_[0-9a-f]{64}$/m.test(text),
+        "Unexpected export.",
+      );
+      await file.writeFile(text);
+      return { account: res.headers.get("x-signkit-account"), file: v.out };
+    } finally {
+      await file.close();
+    }
+  }
   const origin = await baseURL(v.url || process.env.SIGNKIT_URL);
   if (command === "setup")
     return setup({
@@ -287,6 +340,8 @@ async function run() {
     });
   const c = await connect(origin);
   switch (command) {
+    case "usage":
+      return c.call("get_usage");
     case "doctor":
       return c.doctor();
     case "list":

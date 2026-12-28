@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef } from "react";
 import {
   Activity,
+  Settings2,
   ArrowRight,
   ArrowLeft,
   ChevronRight,
@@ -29,6 +30,7 @@ import {
 import { Brand, request, err, Reader, Spinner, saveFile } from "./common";
 import { type Item, MAX, status } from "@/lib/model";
 
+import { Settings, type Usage, size } from "./settings";
 import { ConnectAgent, AgentGuide } from "./connect";
 
 export function Login({ origin }: { origin: string }) {
@@ -203,6 +205,7 @@ async function sample() {
 }
 const tabs = ["All", "Draft", "Waiting", "Completed", "Revoked", "Expired"];
 export function Workspace({ origin }: { origin: string }) {
+  const [usage, setUsage] = useState<Usage>();
   const [items, setItems] = useState<Item[]>([]),
     [loading, load] = useState(true),
     [emailReady, email] = useState(false);
@@ -216,8 +219,13 @@ export function Workspace({ origin }: { origin: string }) {
     [drag, highlight] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   async function refresh() {
-    const data = await request<{ items: Item[]; emailReady: boolean }>("list");
+    const data = await request<{
+      items: Item[];
+      usage: Usage;
+      emailReady: boolean;
+    }>("list");
     setItems(data.items);
+    setUsage(data.usage);
     email(data.emailReady);
     load(false);
   }
@@ -267,7 +275,12 @@ export function Workspace({ origin }: { origin: string }) {
       headers: { "Content-Type": "application/pdf" },
       body: file,
     });
-    if (!res.ok) throw new Error("Upload failed. Try again.");
+    if (!res.ok)
+      throw new Error(
+        res.status === 413
+          ? "Storage limit exceeded. Free space or increase the limit."
+          : "Upload failed. Try again.",
+      );
     const { id } = await request("create", {
       title: file.name.slice(0, -4).trim().slice(0, 160) || "Untitled PDF",
       storageId: (await res.json()).storageId,
@@ -300,6 +313,30 @@ export function Workspace({ origin }: { origin: string }) {
       )}
     </>
   );
+  if (loading && !usage)
+    return (
+      <main>
+        <div className="title">
+          <Brand />
+          <Spinner />
+        </div>
+      </main>
+    );
+  if (usage && !usage.setup)
+    return (
+      <main>
+        <div className="title">
+          <Brand />
+        </div>
+        <Settings
+          wizard
+          usage={usage}
+          emailReady={emailReady}
+          refresh={refresh}
+          origin={origin}
+        />
+      </main>
+    );
   if (item)
     return (
       <>
@@ -331,6 +368,7 @@ export function Workspace({ origin }: { origin: string }) {
               ["Documents", Files],
               ["Activity", Activity],
               ["Integrations", Plug],
+              ["Settings", Settings2],
             ].map(([label, Icon]) => (
               <button
                 key={String(label)}
@@ -507,6 +545,13 @@ export function Workspace({ origin }: { origin: string }) {
               )}
             </div>
           </>
+        ) : section === "Settings" && usage ? (
+          <Settings
+            usage={usage}
+            emailReady={emailReady}
+            origin={origin}
+            refresh={refresh}
+          />
         ) : section === "Activity" ? (
           <History items={items} open={select} />
         ) : (
@@ -701,7 +746,7 @@ function Editor({
               </label>
               <small>
                 {emailReady
-                  ? "Signing links expire in 30 days."
+                  ? "Signing links expire in up to 30 days or when the PDF is deleted."
                   : "Email is not configured. You can share a private link."}
               </small>
               <button className="primary wide" disabled={busy}>
@@ -821,6 +866,12 @@ function Editor({
                 Download original
               </button>
               <hr />
+              {item.deleteAt && (
+                <small>
+                  Auto-delete {time(item.deleteAt)} · {size(item.bytes ?? 0)}{" "}
+                  stored
+                </small>
+              )}
               <h3>Activity</h3>
               <History items={[item]} />
               <button

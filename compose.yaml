@@ -1,0 +1,41 @@
+services:
+  backend:
+    image: ghcr.io/convex/convex-backend@sha256:3556a7d15dfd037b0c82c2dba3f4d7103eb800a1d11de4112a5460f336f8a06b
+    restart: unless-stopped
+    volumes:
+      - data:/convex/data
+    environment:
+      CONVEX_CLOUD_ORIGIN: http://backend:3210
+      CONVEX_SITE_ORIGIN: http://backend:3211
+      DISABLE_BEACON: "true"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3210/version"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  app:
+    build:
+      context: .
+      args:
+        APP_URL: ${APP_URL:?Run sh scripts/self-host.sh}
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    environment:
+      APP_URL: ${APP_URL}
+      SIGNKIT_OWNER_KEY: ${SIGNKIT_OWNER_KEY:?Missing owner key}
+      SIGNKIT_SIGNING_KEY: ${SIGNKIT_SIGNING_KEY:?Missing signing key}
+      SIGNKIT_MCP_KEY: ${SIGNKIT_MCP_KEY:?Missing MCP key}
+      SIGNKIT_SERVICE_KEY: ${SIGNKIT_SERVICE_KEY:?Missing service key}
+      CONVEX_INTERNAL_URL: http://backend:3210
+      CONVEX_INTERNAL_SITE: http://backend:3211
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+    ports:
+      - "127.0.0.1:${SIGNKIT_PORT:-3000}:3000"
+volumes:
+  data:

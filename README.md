@@ -2,9 +2,31 @@
 
 SignKit is a self-hosted PDF signing workspace built with Next.js and Convex. A sender can prepare requests in the browser or through the MCP endpoint at `/api/mcp`. Recipients review a PDF on their phone or computer and draw or type a signature.
 
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FTommyZhang-z%2Fsignkit&project-name=signkit&repository-name=signkit&env=SIGNKIT_OWNER_KEY&envDescription=Use+a+random+64-character+hex+secret.+Save+it+for+administrator+login.&envLink=https%3A%2F%2Fgithub.com%2FTommyZhang-z%2Fsignkit%2Fblob%2Fmain%2Fdocs%2Fself-host.md&products=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22convex%22%2C%22productSlug%22%3A%22convex%22%2C%22protocol%22%3A%22storage%22%7D%5D)
+
+## Self-host in one command
+
+```sh
+git clone https://github.com/TommyZhang-z/signkit.git && cd signkit && sh scripts/self-host.sh
+```
+
+Docker Compose starts the app and a private Convex backend. Use the owner key saved in `.env.docker` at http://localhost:3000. For Vercel, click Deploy above, connect Convex and supply a random owner key generated with `openssl rand -hex 32`. Follow the authenticated setup wizard. [Deployment guide](docs/self-host.md) · [MIT license](LICENSE).
+
+## Host other people's agents
+
+The owner signs in on the web. In **Settings** create an isolated account, choose unlimited storage or a fixed MiB limit and send the one-time TXT export privately. Each `sk_` key grants access to one account via MCP and CLI. Keys are stored as hashes with a display suffix. There is no public registration. The owner can issue multiple keys per account, suspend the account, change its quota or revoke keys.
+
+An operator's trusted local agent can provision an account using the CLI. This command requires a private environment containing APP_URL and SIGNKIT_OWNER_KEY. Keep owner credentials separate from agents using the signing tools. Pick a new output path outside the repository. The command never prints the key.
+
+```sh
+node --env-file=.env.signkit packages/cli/signkit.mjs create-account "Example" --quota-mib 100 --out ~/signkit-example.txt --confirm
+```
+
+Use `--quota-mib unlimited` for no account cap. Check usage with `signkit usage --json` or the MCP tool `get_usage`. Usage includes staged PDFs, originals and actual signature updates in bytes. An upload becomes the original without a copy. Each pending request reserves 1 MiB for its update. The reservation is released on completion, revocation or expiration. Changing a limit never deletes a file. Exceeding the limit blocks new allocations.
+
 ## Connect an agent
 
-Open **Connect agent** on your SignKit login page to copy a prompt or setup command for your own deployment. Replace `sign.example.com` below with the instance you trust. The CLI and the chosen client need `SIGNKIT_MCP_KEY` in their environment. Never paste the key into chat. SignKit currently uses a single sender credential for the workspace.
+Open **Connect agent** on your SignKit login page to copy a prompt or setup command for your own deployment. Replace `sign.example.com` below with the instance you trust. The CLI and the chosen client need `SIGNKIT_MCP_KEY` in their environment. Never paste the key into chat. The operator provides a separate TXT file for each new Agent key.
 
 **Give your agent one instruction**
 
@@ -13,7 +35,7 @@ Open **Connect agent** on your SignKit login page to copy a prompt or setup comm
 **Install the CLI, Skill and MCP connection together**
 
 ```sh
-npx --yes https://sign.example.com/signkit-0.2.0.tgz setup
+npx --yes https://sign.example.com/signkit-0.3.0.tgz setup
 ```
 
 Requires Node 22.13+ on macOS, Linux or WSL and either Codex CLI or Claude Code. Pass `--client codex`, `--client claude` or `--client both` for unattended setup. Add `--dry-run --json` to preview the paths and endpoint. The installer checks the connection and installs under your home directory. It uses a versioned package hosted on your own instance. Restart your client with the environment variable available.
@@ -47,11 +69,15 @@ Use `signkit --help` for all commands. For a source checkout, run `node packages
 1. Sign in with `SIGNKIT_OWNER_KEY`. Use the key for your own deployment.
 2. Upload a PDF or choose **Use sample PDF**. Enter one recipient's name and email. Click a page to place each signature box and drag to reposition it.
 3. Choose **Save draft**, **Send invitation** or turn off email and choose **Create signing link**. A request becomes read-only once activated. You can revoke a pending link.
-4. The recipient uses a private 30-day link, reviews the document, accepts electronic signing and applies one signature to all fields. The sender can download both files and a JSON activity log.
+4. The recipient uses a private link valid for up to 30 days, reviews the document, accepts electronic signing and applies one signature to all fields. The sender can download both files and a JSON activity log.
 
-Anyone holding the link can sign and access the completed PDF until expiry. The name and email come from the sender. There is no independent identity verification, certificate-based PDF signature, or third-party timestamp. Use a static, unencrypted PDF. Rewriting an existing digitally signed PDF may invalidate its signatures. The audit record contains timestamps and SHA-256 hashes and is editable by database administrators. Completed documents are retained in Convex.
+Anyone holding the link can sign and access the completed PDF until expiry. The name and email come from the sender. There is no independent identity verification, certificate-based PDF signature, or third-party timestamp. Use a static, unencrypted PDF. Rewriting an existing digitally signed PDF may invalidate its signatures. The audit record contains timestamps and SHA-256 hashes and is editable by database administrators.
 
-Current limits are one workspace, one recipient per document, 20 MB, 200 pages, 40 boxes, and the latest 250 documents in the list.
+**Retention** defaults to 30 days from creation, restarted at signing. Settings changes apply on creation or signing. Files, activity and the document record expire together. Access ends at the deadline and cleanup runs every 15 minutes. Abandoned uploads expire after 15 minutes. Existing documents from v0.2 get at least 30 more days after upgrade. External copies and independent backups are outside this policy.
+
+New signatures use an incremental PDF update. Downloads reconstruct the original plus its update and verify SHA-256. Existing full copies remain readable. Re-export unsupported PDFs before uploading.
+
+Current limits are one recipient per document, 20 MB, 200 pages, 40 boxes, and the latest 250 documents in the list.
 
 ## Agent access
 

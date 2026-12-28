@@ -34,33 +34,37 @@ export async function POST(req: Request) {
     }
     if (!(await b.loggedIn()))
       return b.json({ error: "Sign in again to continue." }, 401);
+    const tenant = "owner";
     switch (a.op) {
       case "logout":
         (await cookies()).delete(b.cookieName);
         return b.json({ ok: true });
       case "list": {
-        const [items, emailReady] = await Promise.all([
-          b.list(),
+        const [items, emailReady, usage] = await Promise.all([
+          b.list(tenant),
           b.emailReady(),
+          b.usage(tenant),
         ]);
-        return b.json({ items, emailReady });
+        return b.json({ items, emailReady, usage });
       }
       case "upload":
-        return b.json({ url: await b.uploadUrl() });
+        return b.json({ url: await b.uploadUrl(tenant) });
       case "create":
         return b.json({
           id: await b.create(
+            tenant,
             b.titleSchema.parse(a.title),
             b.idSchema.parse(a.storageId),
           ),
         });
       case "get":
-        return b.json({ item: b.summary(await b.get(a.id)) });
+        return b.json({ item: b.summary(await b.get(tenant, a.id)) });
       case "pdf":
-        return b.fileResponse(await b.get(a.id), a.original === true);
+        return b.fileResponse(await b.get(tenant, a.id), a.original === true);
       case "save":
       case "invite": {
         const doc = await b.prepare(
+          tenant,
           a.id,
           a.details,
           a.op === "invite",
@@ -76,12 +80,12 @@ export async function POST(req: Request) {
         return b.json({ ok: true });
       }
       case "link":
-        return b.json({ url: b.link(await b.get(a.id)) });
+        return b.json({ url: b.link(await b.get(tenant, a.id)) });
       case "send":
-        await b.mail(await b.get(a.id));
+        await b.mail(await b.get(tenant, a.id));
         return b.json({ ok: true });
       case "cancel":
-        await b.cancel(a.id);
+        await b.cancel(tenant, a.id);
         return b.json({ ok: true });
       default:
         return b.json({}, 400);

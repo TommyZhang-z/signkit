@@ -27,3 +27,5 @@ public/signkit-*.tgz*
 public/skill.md
 public/install.md
 public/llms*.txt
+
+signkit-*.txt

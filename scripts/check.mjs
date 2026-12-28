@@ -35,14 +35,14 @@ try {
     }),
   );
   const tools = (await client.listTools()).tools;
-  assert.equal(tools.length, 10);
+  assert.equal(tools.length, 11);
   const result = await client.callTool({
     name: "list_documents",
     arguments: {},
   });
   assert.ok(!result.isError);
   assert.equal(JSON.parse(result.content[0].text).length, items.length);
-  console.log("MCP handshake, 10 tools and list_documents OK.");
+  console.log("MCP handshake, 11 tools and list_documents OK.");
 } finally {
   await client.close();
 }

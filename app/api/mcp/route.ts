@@ -17,10 +17,20 @@ async function result(action: () => Promise<unknown>) {
     };
   }
 }
-function server() {
-  const m = new McpServer({ name: "signkit", version: "0.2.0" });
+function server(tenant: string) {
+  const m = new McpServer({ name: "signkit", version: "0.3.0" });
   const id = b.idSchema;
   const readOnly = { readOnlyHint: true };
+  m.registerTool(
+    "get_usage",
+    {
+      description:
+        "Current stored bytes (used), pending signature estimate (reserved), quota in bytes (null means unlimited), and retention in days.",
+      inputSchema: {},
+      annotations: readOnly,
+    },
+    () => result(() => b.usage(tenant)),
+  );
   m.registerTool(
     "list_documents",
     {
@@ -31,13 +41,17 @@ function server() {
     },
     () =>
       result(async () =>
-        (await b.list()).map(({ _id, title, state, updated, expires }) => ({
-          id: _id,
-          title,
-          state,
-          updated,
-          expires,
-        })),
+        (await b.list(tenant)).map(
+          ({ _id, title, state, updated, expires, deleteAt, bytes }) => ({
+            id: _id,
+            title,
+            state,
+            updated,
+            expires,
+            deleteAt,
+            bytes,
+          }),
+        ),
       ),
   );
   m.registerTool(
@@ -48,7 +62,7 @@ function server() {
       inputSchema: { id },
       annotations: readOnly,
     },
-    ({ id }) => result(async () => b.summary(await b.get(id))),
+    ({ id }) => result(async () => b.summary(await b.get(tenant, id))),
   );
   m.registerTool(
     "create_upload",
@@ -57,7 +71,7 @@ function server() {
         "Get a temporary upload URL. HTTP POST the raw PDF bytes (up to 20 MB, Content-Type application/pdf), then pass storageId from the JSON response to create_draft.",
       inputSchema: {},
     },
-    () => result(async () => ({ url: await b.uploadUrl() })),
+    () => result(async () => ({ url: await b.uploadUrl(tenant) })),
   );
   m.registerTool(
     "create_draft",
@@ -68,7 +82,9 @@ function server() {
     },
     (a) =>
       result(async () =>
-        b.summary(await b.get(await b.create(a.title, a.storageId))),
+        b.summary(
+          await b.get(tenant, await b.create(tenant, a.title, a.storageId)),
+        ),
       ),
   );
   m.registerTool(
@@ -79,7 +95,9 @@ function server() {
       inputSchema: { id, version: z.number(), ...b.recipientSchema.shape },
     },
     ({ id, version, ...data }) =>
-      result(async () => b.summary(await b.prepare(id, data, false, version))),
+      result(async () =>
+        b.summary(await b.prepare(tenant, id, data, false, version)),
+      ),
   );
   m.registerTool(
     "request_signature",
@@ -99,7 +117,13 @@ function server() {
           return {
             error: "Email unavailable. Configure Resend or choose link only.",
           };
-        const d = await b.prepare(a.id, await b.get(a.id), true, a.version);
+        const d = await b.prepare(
+          tenant,
+          a.id,
+          await b.get(tenant, a.id),
+          true,
+          a.version,
+        );
         let email = "not requested";
         if (a.sendEmail) {
           try {
@@ -120,7 +144,7 @@ function server() {
       inputSchema: { id },
       annotations: readOnly,
     },
-    (a) => result(async () => ({ url: b.link(await b.get(a.id)) })),
+    (a) => result(async () => ({ url: b.link(await b.get(tenant, a.id)) })),
   );
   m.registerTool(
     "send_reminder",
@@ -131,7 +155,7 @@ function server() {
     },
     (a) =>
       result(async () => {
-        await b.mail(await b.get(a.id));
+        await b.mail(await b.get(tenant, a.id));
         return { accepted: true };
       }),
   );
@@ -145,8 +169,9 @@ function server() {
     },
     (a) =>
       result(async () => {
-        if ((await b.get(a.id)).state !== "pending") return { revoked: false };
-        await b.cancel(a.id);
+        if ((await b.get(tenant, a.id)).state !== "pending")
+          return { revoked: false };
+        await b.cancel(tenant, a.id);
         return { revoked: true };
       }),
   );
@@ -160,7 +185,7 @@ function server() {
     },
     (a) =>
       result(async () => {
-        const doc = await b.get(a.id);
+        const doc = await b.get(tenant, a.id);
         return doc.signed
           ? {
               url: b.env("APP_URL") + "/api/download",
@@ -178,17 +203,13 @@ export async function POST(req: Request) {
     req.headers.get("origin") !== b.env("APP_URL")
   )
     return new Response(null, { status: 403 });
-  if (
-    !b.matches(
-      req.headers.get("authorization") || "",
-      "Bearer " + b.env("SIGNKIT_MCP_KEY"),
-    )
-  )
+  const tenant = await b.agent(req);
+  if (!tenant)
     return new Response("Unauthorized", {
       status: 401,
       headers: { "WWW-Authenticate": "Bearer" },
     });
-  const m = server();
+  const m = server(tenant);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

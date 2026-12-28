@@ -1,7 +1,11 @@
 import type { NextConfig } from "next";
 const config: NextConfig = {
   poweredByHeader: false,
-  serverExternalPackages: ["pdf-lib", "@modelcontextprotocol/sdk"],
+  serverExternalPackages: [
+    "@libpdf/core",
+    "pdf-lib",
+    "@modelcontextprotocol/sdk",
+  ],
   async headers() {
     return [
       {

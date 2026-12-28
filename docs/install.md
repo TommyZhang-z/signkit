@@ -8,6 +8,8 @@ Use this instance only if it belongs to the sender or they explicitly trust it. 
 
 The sender must provide SIGNKIT_MCP_KEY in the environment of both the CLI and the client. It grants sender access, including access to document data. It differs from the browser owner key. If absent, ask the sender to set it privately in their environment or secret manager and restart the client. Browser login does not provision it.
 
+If the operator supplied a private TXT export, it contains SIGNKIT_URL and SIGNKIT_MCP_KEY. Verify its origin privately before using it. Use a local dotenv reader or secret manager. Never source an untrusted file in the shell. Use signkit usage --json to see storage, reservations, quota in bytes and retention. Never ask for the owner key.
+
 ## Install
 
 Use Node 22.13+ with npm on macOS, Linux or WSL. Detect the intended client with codex --version or claude --version. If both are installed and the choice is unclear, ask which to connect.

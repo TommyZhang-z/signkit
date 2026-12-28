@@ -1,8 +1,8 @@
 import { action, internalAction, query } from "./_generated/server";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { v } from "convex/values";
-import { authorize } from "./documents";
+import { authorize } from "./access";
 
 function configured() {
   return !!(
@@ -46,13 +46,21 @@ async function send(
   return (await response.json()).id;
 }
 export const invite = action({
-  args: { key: v.string(), id: v.id("documents"), url: v.string() },
-  handler: async (ctx, { key, id, url }): Promise<boolean> => {
+  args: {
+    key: v.string(),
+    tenant: v.string(),
+    id: v.id("documents"),
+    url: v.string(),
+  },
+  handler: async (ctx, { key, tenant, id, url }): Promise<boolean> => {
     authorize(key);
-    const doc: Doc<"documents"> | null = await ctx.runQuery(api.documents.get, {
-      key,
-      id,
-    });
+    const doc: Doc<"documents"> | null = await ctx.runMutation(
+      internal.documents.reserveMail,
+      {
+        tenant,
+        id,
+      },
+    );
     if (
       !doc ||
       doc.state !== "pending" ||
@@ -83,7 +91,7 @@ export const invite = action({
       "invite/" + id + "/" + (doc.mailId || "first"),
     );
     if (!mailId) return false;
-    await ctx.runMutation(api.documents.mailed, { key, id, mailId });
+    await ctx.runMutation(api.documents.mailed, { key, tenant, id, mailId });
     return true;
   },
 });

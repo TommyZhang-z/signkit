@@ -8,9 +8,14 @@
  * @module
  */
 
+import type * as access from "../access.js";
+import type * as accounts from "../accounts.js";
+import type * as cleanup from "../cleanup.js";
+import type * as crons from "../crons.js";
 import type * as documents from "../documents.js";
 import type * as http from "../http.js";
 import type * as mail from "../mail.js";
+import type * as uploads from "../uploads.js";
 
 import type {
   ApiFromModules,
@@ -19,9 +24,14 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  access: typeof access;
+  accounts: typeof accounts;
+  cleanup: typeof cleanup;
+  crons: typeof crons;
   documents: typeof documents;
   http: typeof http;
   mail: typeof mail;
+  uploads: typeof uploads;
 }>;
 
 /**

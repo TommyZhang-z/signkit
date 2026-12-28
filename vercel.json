@@ -1,1 +1,5 @@
-{ "framework": "nextjs", "regions": ["iad1"] }
+{
+  "buildCommand": "node scripts/vercel-build.mjs",
+  "framework": "nextjs",
+  "regions": ["iad1"]
+}

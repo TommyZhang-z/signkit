@@ -13,10 +13,12 @@ import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import meta from "../packages/cli/package.json" with { type: "json" };
 import app from "../package.json" with { type: "json" };
-const origin = (process.env.APP_URL || "http://localhost:3000").replace(
-  /\/$/,
-  "",
-);
+const origin = (
+  process.env.APP_URL ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? "https://" + process.env.VERCEL_PROJECT_PRODUCTION_URL
+    : "http://localhost:3000")
+).replace(/\/$/, "");
 const u = new URL(origin);
 if (
   u.origin !== origin ||
@@ -37,6 +39,7 @@ try {
   mkdirSync(join(stage, "skill/agents"), { recursive: true });
   for (const file of ["package.json", "signkit.mjs", "setup.mjs"])
     copyFileSync("packages/cli/" + file, join(stage, file));
+  copyFileSync("LICENSE", join(stage, "LICENSE"));
   writeFileSync(join(stage, "instance.json"), JSON.stringify({ origin }));
   writeFileSync(join(stage, "skill/SKILL.md"), skill);
   copyFileSync(

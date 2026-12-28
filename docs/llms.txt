@@ -12,6 +12,7 @@
 
 ## Tools
 
+- Check storage bytes, pending reservations, quota and retention with get_usage. Export documents before deleteAt.
 - Inspect with list_documents and get_document. Times are Unix milliseconds.
 - Draft with create_upload, create_draft and prepare_draft. Maximum 20 MB, 200 pages and 40 signature fields.
 - After sender approval use request_signature, signing_link, send_reminder and revoke_request as needed. Signing links are private bearer credentials.
