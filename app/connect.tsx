@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   Bot,
@@ -9,6 +9,8 @@ import {
   SquareTerminal,
   X,
 } from "lucide-react";
+
+import { version } from "../packages/cli/package.json";
 
 export function ConnectAgent({ origin }: { origin: string }) {
   const modal = useRef<HTMLDialogElement>(null);
@@ -45,46 +47,133 @@ export function ConnectAgent({ origin }: { origin: string }) {
     </>
   );
 }
-export function AgentGuide({ origin }: { origin: string }) {
-  const [current, setCurrent] = useState(0);
+function CopyButton({
+  label,
+  value,
+  variant = "primary wide",
+}: {
+  label: string;
+  value: string;
+  variant?: "primary wide" | "endpoint-copy" | "json-copy";
+}) {
   const [feedback, setFeedback] = useState("");
-  const choices = [
-    {
-      label: "MCP",
-      icon: Plug,
-      copy: "Copy endpoint",
-      help: "Add this server in your desktop agent. Choose Streamable HTTP and enter your own sk_ key in the bearer token field.",
-      value: origin + "/api/mcp",
-    },
-    {
-      label: "Agent",
-      icon: Bot,
-      copy: "Copy prompt",
-      help: "For Codex, Claude Code or Gemini CLI, paste this prompt to set up MCP and local PDF tools.",
-      value:
-        "Read " +
-        origin +
-        "/install.md and install SignKit for me. Verify the connection without sending anything.",
-    },
-    {
-      label: "Terminal",
-      icon: SquareTerminal,
-      copy: "Copy command",
-      help: "Run in a terminal with Node.js 22.13 or newer. Choose Codex, Claude Code, Gemini CLI or all detected clients.",
-      value:
-        "npx --yes --prefer-online " + origin + "/signkit-latest.tgz setup",
-    },
-  ];
-  const choice = choices[current];
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = setTimeout(() => setFeedback(""), 2500);
+    return () => clearTimeout(timer);
+  }, [feedback]);
   async function copy() {
     try {
-      await navigator.clipboard.writeText(choice.value);
+      await navigator.clipboard.writeText(value);
       setFeedback("Copied");
-      setTimeout(() => setFeedback(""), 2500);
     } catch {
       setFeedback("Select the text to copy it manually.");
     }
   }
+  return (
+    <>
+      <button
+        type="button"
+        className={variant}
+        onClick={copy}
+        aria-live="polite"
+        aria-label={feedback === "Copied" ? "Copied" : label}
+        title={label}
+      >
+        {feedback === "Copied" ? <Check /> : <Copy />}
+        {variant !== "endpoint-copy" &&
+          (feedback === "Copied" ? "Copied" : label)}
+      </button>
+      {feedback && feedback !== "Copied" && (
+        <small role="alert">{feedback}</small>
+      )}
+    </>
+  );
+}
+
+function McpGuide({ origin }: { origin: string }) {
+  const [useFile, setUseFile] = useState(false);
+  const endpoint = origin + "/api/mcp";
+  const args = ["--yes", origin + "/signkit-" + version + ".tgz", "mcp"];
+  const config = JSON.stringify(
+    {
+      mcpServers: {
+        signkit: {
+          command: "npx",
+          ...(useFile
+            ? {
+                args: [
+                  ...args,
+                  "--credentials",
+                  "/absolute/path/to/signkit.txt",
+                ],
+              }
+            : { args, env: { SIGNKIT_MCP_KEY: "sk_REPLACE_ME" } }),
+        },
+      },
+    },
+    null,
+    2,
+  );
+  return (
+    <div className="mcp-guide">
+      <h3>Streamable HTTP</h3>
+      <div className="mcp-endpoint">
+        <code>{endpoint}</code>
+        <CopyButton
+          label="Copy endpoint"
+          value={endpoint}
+          variant="endpoint-copy"
+        />
+      </div>
+      <p>
+        Use your <strong>sk_</strong> key as the bearer token, or set the{" "}
+        <strong>Authorization</strong> header to <strong>Bearer sk_…</strong>.
+      </p>
+      <div className="mcp-heading">
+        <h3>Local server (stdio)</h3>
+        <select
+          aria-label="Credentials for stdio"
+          value={useFile ? "file" : "key"}
+          onChange={(e) => setUseFile(e.target.value === "file")}
+        >
+          <option value="key">API key</option>
+          <option value="file">Private TXT</option>
+        </select>
+      </div>
+      <div className="mcp-example">
+        <code className="mcp-json">{config}</code>
+        <CopyButton
+          key={config}
+          label="Copy JSON"
+          value={config}
+          variant="json-copy"
+        />
+      </div>
+      <small>
+        {useFile
+          ? "Replace the example path with the absolute path to your private SignKit TXT."
+          : "Replace sk_REPLACE_ME only in your client’s private settings. Keep keys out of chat and shared files."}{" "}
+        Use Node.js 22.13+ for stdio. Verify with <strong>get_usage</strong>.
+      </small>
+    </div>
+  );
+}
+
+const choices = [
+  { label: "Agent", icon: Bot },
+  { label: "MCP", icon: Plug },
+  { label: "Terminal", icon: SquareTerminal },
+] as const;
+export function AgentGuide({ origin }: { origin: string }) {
+  const [current, setCurrent] =
+    useState<(typeof choices)[number]["label"]>("Agent");
+  const prompt =
+    "Read " +
+    origin +
+    "/install.md and set up the SignKit CLI, Skill and MCP server for this client. Verify with get_usage without sending anything.";
+  const command =
+    "npx --yes --prefer-online " + origin + "/signkit-latest.tgz setup";
   return (
     <div className="agent-guide">
       <h2 id="connect-title">Connect your agent</h2>
@@ -93,57 +182,45 @@ export function AgentGuide({ origin }: { origin: string }) {
         role="group"
         aria-label="Connection method"
       >
-        {choices.map(({ label, icon: Icon }, i) => (
+        {choices.map(({ label, icon: Icon }) => (
           <button
             type="button"
             key={label}
-            aria-pressed={i === current}
-            onClick={() => {
-              setFeedback("");
-              setCurrent(i);
-            }}
+            aria-pressed={label === current}
+            onClick={() => setCurrent(label)}
           >
             <Icon />
             {label}
           </button>
         ))}
       </div>
-      <p>{choice.help}</p>
-      <code>{choice.value}</code>
-      <button
-        className="primary wide"
-        type="button"
-        onClick={copy}
-        aria-live="polite"
-      >
-        {feedback === "Copied" ? (
-          <>
-            <Check />
-            Copied
-          </>
-        ) : (
-          <>
-            <Copy />
-            {choice.copy}
-          </>
-        )}
-      </button>
-      {feedback && feedback !== "Copied" && (
-        <small role="alert">{feedback}</small>
+      {current === "MCP" ? (
+        <McpGuide origin={origin} />
+      ) : (
+        <>
+          <p>
+            {current === "Agent" ? (
+              <>
+                <strong>Recommended.</strong> Paste this prompt into Codex,
+                Claude Code or Gemini CLI to set up the CLI, Skill and MCP
+                connection.
+              </>
+            ) : (
+              "Run in a terminal with Node.js 22.13 or newer. Choose Codex, Claude Code, Gemini CLI or all detected clients."
+            )}
+          </p>
+          <code>{current === "Agent" ? prompt : command}</code>
+          <CopyButton
+            key={current}
+            label={current === "Agent" ? "Copy prompt" : "Copy command"}
+            value={current === "Agent" ? prompt : command}
+          />
+          <small>
+            Set <strong>SIGNKIT_MCP_KEY</strong> in the client environment. Keep
+            keys out of chat.
+          </small>
+        </>
       )}
-      <small>
-        {current === 0 ? (
-          <>
-            For custom headers use <strong>Authorization</strong> with{" "}
-            <strong>Bearer sk_…</strong>. Test with <strong>get_usage</strong>.
-          </>
-        ) : (
-          <>
-            Set <strong>SIGNKIT_MCP_KEY</strong> in the client environment.
-          </>
-        )}{" "}
-        Keep keys out of chat.
-      </small>
       <a href="/install.md" target="_blank" rel="noreferrer">
         Desktop &amp; stdio guide <ArrowUpRight />
       </a>

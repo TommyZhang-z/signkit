@@ -1130,6 +1130,84 @@ aside .tabs {
   letter-spacing: 0;
   overflow-wrap: anywhere;
 }
+.mcp-guide h3 {
+  font-size: 14px;
+}
+.mcp-heading,
+.mcp-endpoint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mcp-endpoint {
+  margin: 7px 0;
+  border: 1px solid var(--line);
+  background: #f7f6f3;
+  border-radius: 9px;
+  padding: 4px 5px 4px 12px;
+  flex-wrap: wrap;
+}
+.mcp-endpoint code {
+  flex: 1;
+  padding: 0;
+  color: var(--ink);
+  background: transparent;
+  font-size: 12px;
+}
+.endpoint-copy {
+  width: 34px;
+  height: 34px;
+  color: var(--muted);
+  border-radius: 6px;
+}
+.endpoint-copy:hover {
+  background: #ebe8e1;
+}
+.mcp-guide p {
+  font-size: 13px;
+  margin-bottom: 18px;
+}
+.mcp-heading select {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  padding: 5px 6px;
+  border-radius: 7px;
+  color: var(--ink);
+  background: #fff;
+  border: 1px solid var(--line);
+}
+.mcp-example {
+  position: relative;
+}
+.json-copy {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  gap: 5px;
+  height: 30px;
+  padding: 0 9px;
+  background: #49463f;
+  color: #fff9ec;
+  border-radius: 7px;
+  font-size: 12px;
+}
+.json-copy:not(:disabled):hover {
+  color: white;
+  background: #625e56;
+}
+.json-copy svg {
+  width: 14px;
+}
+.mcp-guide .mcp-json {
+  white-space: pre-wrap;
+  word-break: break-all;
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  padding: 12px 14px;
+}
 .agent-guide small {
   margin-top: 18px;
   font-size: 12px;
