@@ -38,7 +38,15 @@ export const sweep = internalMutation({
       .withIndex("cleanup", (q) => q.gt("deleteAt", 0).lte("deleteAt", now))
       .take(batch);
     for (const doc of expired) {
-      for (const file of [doc.original, doc.signed])
+      for (const file of [
+        doc.original,
+        doc.signed,
+        ...(doc.layers ?? []),
+        ...(doc.attachments ?? []).flatMap((f) => [
+          f.original,
+          ...(f.layers ?? []),
+        ]),
+      ])
         if (file && (await ctx.db.system.get(file)))
           await ctx.storage.delete(file);
       await adjust(

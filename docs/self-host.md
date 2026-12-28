@@ -41,7 +41,7 @@ After setup, [create separate agent accounts](accounts.md) and share the [connec
 
 Start with the [local development setup](development.md). Create a fresh production configuration in `.env.production.local` using [the example](../.env.example). Use the production URL ending in `.convex.cloud`.
 
-Vercel needs `APP_URL` (canonical origin without trailing slash), `NEXT_PUBLIC_CONVEX_URL` and the four `SIGNKIT_*` keys. Use different keys and Convex deployments for dev and production. Convex needs the matching `SIGNKIT_SERVICE_KEY` and `APP_URL`. Changing `SIGNKIT_SIGNING_KEY` invalidates sessions and signing links. Changing `SIGNKIT_OWNER_KEY` invalidates owner sessions.
+Vercel needs `APP_URL` (canonical origin without trailing slash), `NEXT_PUBLIC_CONVEX_URL` and the four `SIGNKIT_*` keys. Use different keys and Convex deployments for dev and production. Convex needs the matching `SIGNKIT_SERVICE_KEY` and `APP_URL`. Changing `SIGNKIT_SIGNING_KEY` invalidates sessions and legacy signing links. Rotating `SIGNKIT_SERVICE_KEY` invalidates participant links. Changing `SIGNKIT_OWNER_KEY` invalidates owner sessions.
 
 Deploy backend changes using `npx convex deploy` before deploying the frontend. When you manage Convex separately and omit `CONVEX_DEPLOY_KEY`, a frontend deployment alone does not push Convex functions.
 

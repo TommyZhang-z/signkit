@@ -28,6 +28,15 @@ import {
   X,
 } from "lucide-react";
 import { Brand, request, err, Reader, Spinner, saveFile } from "./common";
+import { Summary } from "./summary";
+import {
+  kinds,
+  labels,
+  roles,
+  ordered,
+  type Person,
+  type Kind,
+} from "@/lib/parties";
 import { type Item, MAX, status } from "@/lib/model";
 
 import { Settings, type Usage, size } from "./settings";
@@ -266,31 +275,60 @@ export function Workspace({ origin }: { origin: string }) {
     const { item } = await request<{ item: Item }>("get", { id });
     select(item);
   }
-  async function upload(file: File) {
-    if (file.size > MAX || !file.name.toLowerCase().endsWith(".pdf"))
-      throw new Error("Choose a PDF up to 20 MB.");
-    const { url } = await request("upload");
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/pdf" },
-      body: file,
-    });
-    if (!res.ok)
-      throw new Error(
-        res.status === 413
-          ? "Storage limit exceeded. Free space or increase the limit."
-          : "Upload failed. Try again.",
-      );
+  const [queue, enqueue] = useState<File[]>([]);
+  function stage(incoming: File[]) {
+    if (!incoming.length) return;
+    const files = [...queue, ...incoming];
+    if (
+      files.length > 5 ||
+      files.reduce((n, f) => n + f.size, 0) > MAX ||
+      files.some((f) => !f.name.toLowerCase().endsWith(".pdf"))
+    ) {
+      warn("Choose up to 5 PDFs, 20 MB combined.");
+      return;
+    }
+    enqueue(files);
+  }
+  async function upload() {
+    const files = [];
+    for (const file of queue) {
+      if (file.size > MAX || !file.name.toLowerCase().endsWith(".pdf"))
+        throw new Error("Choose a PDF up to 20 MB.");
+      const { url } = await request("upload");
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/pdf" },
+        body: file,
+      });
+      if (!res.ok)
+        throw new Error(
+          res.status === 413
+            ? "Storage limit exceeded. Free space or increase the limit."
+            : "Upload failed. Try again.",
+        );
+      files.push({
+        name: file.name.slice(0, 160),
+        storageId: (await res.json()).storageId,
+      });
+    }
     const { id } = await request("create", {
-      title: file.name.slice(0, -4).trim().slice(0, 160) || "Untitled PDF",
-      storageId: (await res.json()).storageId,
+      title:
+        queue[0].name.slice(0, -4).trim().slice(0, 160) || "Untitled envelope",
+      files,
     });
+    enqueue([]);
     await open(id);
   }
   const filtered = items.filter(
     (d) =>
       (tab === "All" || tab === status(d)) &&
-      [d.title, d.name, d.email]
+      [
+        d.title,
+        d.name,
+        d.email,
+        ...(d.participants ?? []).flatMap((p) => [p.email, p.name]),
+        ...(d.sources ?? []).map((f) => f.name),
+      ]
         .join(" ")
         .toLowerCase()
         .includes(search.trim().toLowerCase()),
@@ -405,7 +443,7 @@ export function Workspace({ origin }: { origin: string }) {
               onClick={() => picker.current?.click()}
             >
               <Plus />
-              New document
+              New envelope
             </button>
           )}
         </div>
@@ -415,11 +453,11 @@ export function Workspace({ origin }: { origin: string }) {
               hidden
               type="file"
               accept="application/pdf,.pdf"
+              multiple
               ref={picker}
               onChange={(e) => {
-                const f = e.target.files?.[0];
+                stage(Array.from(e.target.files ?? []));
                 e.target.value = "";
-                if (f) run(() => upload(f));
               }}
             />
             <button
@@ -434,24 +472,75 @@ export function Workspace({ origin }: { origin: string }) {
               onDrop={(e) => {
                 e.preventDefault();
                 highlight(false);
-                const file = e.dataTransfer.files[0];
-                if (file) run(() => upload(file));
+                if (!busy) stage(Array.from(e.dataTransfer.files));
               }}
             >
               <div className="dropText">
                 {busy ? <Spinner /> : <UploadCloud />}
                 <div>
                   <h2>
-                    {busy ? "Opening document…" : "Drop a PDF to get started"}
+                    {busy ? "Opening document…" : "Drop PDFs to get started"}
                   </h2>
                   <p>
-                    <span>Browse files</span> or drag and drop here · Up to 20
-                    MB
+                    <span>Browse files</span> · Up to 5 PDFs, 20 MB combined
                   </p>
                 </div>
               </div>
               <img src="/ink.svg" alt="" />
             </button>
+            {queue.length > 0 && (
+              <section className="queue">
+                <h3>
+                  One envelope · {queue.length} PDF
+                  {queue.length === 1 ? "" : "s"}
+                </h3>
+                <p>
+                  Everyone who signs or reviews can read all files in this
+                  order.
+                </p>
+                {queue.map((f, i) => (
+                  <div key={i} className="fileRow">
+                    <span>
+                      {i + 1}. {f.name}
+                    </span>
+                    <small>{size(f.size)}</small>
+                    <button
+                      aria-label="Move up"
+                      disabled={busy || !i}
+                      onClick={() => {
+                        const next = [...queue];
+                        next.splice(i - 1, 0, ...next.splice(i, 1));
+                        enqueue(next);
+                      }}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      aria-label="Remove PDF"
+                      disabled={busy}
+                      onClick={() => enqueue(queue.filter((_, k) => k !== i))}
+                    >
+                      <X />
+                    </button>
+                  </div>
+                ))}
+                <div className="chips">
+                  <button
+                    disabled={busy}
+                    onClick={() => picker.current?.click()}
+                  >
+                    Add PDF
+                  </button>
+                </div>
+                <button
+                  className="primary"
+                  disabled={busy}
+                  onClick={() => run(upload)}
+                >
+                  Create envelope <ArrowRight />
+                </button>
+              </section>
+            )}
             <div className="filters">
               <div className="tabs">
                 {tabs
@@ -486,7 +575,7 @@ export function Workspace({ origin }: { origin: string }) {
             <div className="table">
               <div className="row headings">
                 <span>Document</span>
-                <span>Recipient</span>
+                <span>Participants</span>
                 <span>Status</span>
                 <span>Last updated</span>
                 <span />
@@ -500,9 +589,19 @@ export function Workspace({ origin }: { origin: string }) {
                   <button key={d._id} className="row" onClick={() => select(d)}>
                     <strong>
                       <FileText />
-                      <span>{d.title}</span>
+                      <span>
+                        {d.title}
+                        {(d.sources?.length ?? 0) > 1
+                          ? " · " + d.sources?.length + " PDFs"
+                          : ""}
+                      </span>
                     </strong>
-                    <span>{d.name || "—"}</span>
+                    <span>
+                      {d.name || "—"}
+                      {d.participants && d.participants.length > 1
+                        ? " +" + (d.participants.length - 1)
+                        : ""}
+                    </span>
                     <Badge item={d} />
                     <small>{time(d.updated)}</small>
                     <ChevronRight />
@@ -535,7 +634,7 @@ export function Workspace({ origin }: { origin: string }) {
                       <button
                         disabled={busy}
                         className="outline"
-                        onClick={() => run(async () => upload(await sample()))}
+                        onClick={() => run(async () => stage([await sample()]))}
                       >
                         Use sample PDF <ArrowRight />
                       </button>
@@ -604,35 +703,89 @@ function Editor({
   reload,
   close,
 }: EditorProps) {
+  const initial: Person[] = item.participants ?? [
+    { id: "s1", name: item.name, email: item.email, role: "signer" },
+  ];
+  const initialFields = item.fields.map((f) => ({
+    ...f,
+    recipientId: f.recipientId ?? initial[0].id,
+  }));
   const [title, setTitle] = useState(item.title),
-    [name, setName] = useState(item.name),
-    [email, setEmail] = useState(item.email),
-    [fields, setFields] = useState(item.fields);
-  const [page, setPage] = useState(1),
+    [people, update] = useState(initial),
+    [fields, setFields] = useState<Item["fields"]>(initialFields);
+  const signers = people.filter((p) => p.role === "signer");
+  const [recipientId, assign] = useState(signers[0].id),
+    [kind, choose] = useState<Kind>("signature"),
+    [repeat, mode] = useState("one"),
+    [range, pages] = useState(""),
+    [label, caption] = useState("");
+  const [fileIndex, setFile] = useState(0),
+    [page, setPage] = useState(1),
     [send, byEmail] = useState(emailReady),
-    [url, setUrl] = useState("");
+    [urls, setUrls] = useState<Record<string, string>>({});
+  const total = item.sources?.[fileIndex]?.pages ?? item.pages;
+  const positions = ordered(
+    fields,
+    item.sources?.map((s) => s.pages) ?? item.pages,
+  );
+  function patch(id: string, changes: Partial<Person>) {
+    update(people.map((p) => (p.id === id ? { ...p, ...changes } : p)));
+  }
+  function discard(p: Person) {
+    if (
+      fields.some((f) => f.recipientId === p.id) &&
+      !confirm("Remove this person and their fields?")
+    )
+      return;
+    setFields(fields.filter((f) => f.recipientId !== p.id));
+    update(people.filter((q) => q.id !== p.id));
+    if (p.id === recipientId) assign(signers.find((q) => q.id !== p.id)!.id);
+  }
+  function change(next: Item["fields"]) {
+    if (next.length > fields.length && repeat === "selected") {
+      const list = range.split(",").map(Number);
+      if (
+        list.some((n) => !Number.isInteger(n) || n < 1 || n > total) ||
+        new Set(list).size !== list.length
+      ) {
+        warn("Enter unique page numbers from 1 to " + total + ".");
+        return;
+      }
+      next[next.length - 1].pages = list;
+      setPage(list[0]);
+    }
+    setFields(next);
+  }
   const draft = item.state === "draft",
     waiting = status(item) === "Waiting",
     id = item._id;
-  const details = { title, name, email, fields };
+  const details = { title, participants: people, fields };
   const dirty =
-    title !== item.title ||
-    name !== item.name ||
-    email !== item.email ||
-    JSON.stringify(item.fields) !== JSON.stringify(fields);
+    draft &&
+    (title !== item.title ||
+      JSON.stringify(people) !== JSON.stringify(initial) ||
+      JSON.stringify(fields) !== JSON.stringify(initialFields));
+  const complete = item.state === "completed";
   useEffect(() => {
-    if (waiting)
-      request("link", { id })
-        .then((r) => setUrl(r.url))
+    if (waiting || (complete && item.participants))
+      request<{ url?: string; links?: { recipientId: string; url: string }[] }>(
+        "link",
+        { id },
+      )
+        .then((r) =>
+          setUrls(
+            r.links
+              ? Object.fromEntries(r.links.map((p) => [p.recipientId, p.url]))
+              : { s1: r.url! },
+          ),
+        )
         .catch((e) => warn(err(e)));
-  }, [waiting, id, warn]);
-  function download(original = false) {
+  }, [waiting, complete, id, warn, item.participants]);
+  function download() {
     run(async () =>
       saveFile(
-        await request<Blob>("pdf", { id, original }),
-        title +
-          (original || item.state !== "completed" ? "" : " - signed") +
-          ".pdf",
+        await request<Blob>("pdf", { id, original: true, fileIndex }),
+        item.sources?.[fileIndex]?.name ?? title + ".pdf",
       ),
     );
   }
@@ -657,12 +810,26 @@ function Editor({
       </header>
       <div className="studio">
         <Reader
+          key={fileIndex}
+          sources={item.sources}
+          fileIndex={fileIndex}
+          setFileIndex={(i) => {
+            setFile(i);
+            pages("");
+          }}
+          defaults={{
+            type: kind,
+            recipientId,
+            ...(repeat === "all" ? { pages: "all" } : {}),
+            ...(kind === "text" && label ? { label } : {}),
+          }}
+          people={people}
           id={id}
           fields={item.state === "completed" ? [] : fields}
-          change={draft ? setFields : undefined}
+          change={draft ? change : undefined}
           page={page}
           setPage={setPage}
-          total={item.pages}
+          total={total}
         />
         <aside>
           {draft ? (
@@ -683,13 +850,15 @@ function Editor({
                   await reload();
                   if (res.warning) warn(res.warning);
                   else
-                    notify(send ? "Invitation sent" : "Signing link created");
+                    notify(
+                      send ? "Invitations submitted" : "Private links created",
+                    );
                 });
               }}
             >
-              <h2>Prepare document</h2>
+              <h2>Prepare envelope</h2>
               <label>
-                Document name
+                Envelope name
                 <input
                   required
                   maxLength={160}
@@ -697,42 +866,157 @@ function Editor({
                   onChange={(e) => setTitle(e.target.value)}
                 />
               </label>
-              <label>
-                Recipient name
-                <input
-                  required
-                  maxLength={160}
-                  placeholder="Full name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              </label>
-              <label>
-                Recipient email
-                <input
-                  required
-                  type="email"
-                  maxLength={160}
-                  placeholder="name@example.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </label>
-              <hr />
-              <h3>
-                <PenLine />
-                Signature fields ({fields.length})
-              </h3>
-              <p>
-                Click the PDF to add a field. Drag it to move it or use × to
-                remove it.
-              </p>
+              <h3>Participants</h3>
+              {people.map((p, i) => (
+                <div key={p.id} className="party">
+                  <div className="lineup">
+                    <span>
+                      {p.role} {i + 1}
+                    </span>
+                    {(p.role !== "signer" || signers.length > 1) && (
+                      <button
+                        aria-label="Remove participant"
+                        type="button"
+                        onClick={() => discard(p)}
+                      >
+                        <X />
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    aria-label={p.role + " name " + (i + 1)}
+                    required
+                    maxLength={160}
+                    placeholder="Full name"
+                    value={p.name}
+                    onChange={(e) => patch(p.id, { name: e.target.value })}
+                  />
+                  <input
+                    aria-label={p.role + " email " + (i + 1)}
+                    required
+                    type="email"
+                    maxLength={160}
+                    placeholder="name@example.com"
+                    value={p.email}
+                    onChange={(e) => patch(p.id, { email: e.target.value })}
+                  />
+                  {p.role === "reviewer" && (
+                    <>
+                      <small>
+                        Can read all originals. No approval required.
+                      </small>
+                      <label className="check">
+                        <input
+                          type="checkbox"
+                          checked={!!p.receive}
+                          onChange={(e) =>
+                            patch(p.id, { receive: e.target.checked })
+                          }
+                        />
+                        Receive completed files
+                      </label>
+                    </>
+                  )}
+                  {p.role === "receiver" && <small>Completed files only</small>}
+                </div>
+              ))}
               <div className="chips">
-                {[...new Set(fields.map((f) => f.page))].map((n) => (
-                  <button type="button" key={n} onClick={() => setPage(n)}>
-                    Page {n}
+                {roles.map((role) => (
+                  <button
+                    key={role}
+                    type="button"
+                    disabled={people.length >= 20}
+                    onClick={() => {
+                      const id = crypto.randomUUID();
+                      update([...people, { role, name: "", email: "", id }]);
+                      if (role === "signer") assign(id);
+                    }}
+                  >
+                    + {role}
                   </button>
                 ))}
+              </div>
+              <hr />
+              <h3>
+                <PenLine /> Fields · {positions.length} positions
+              </h3>
+              <label>
+                Assign to
+                <select
+                  value={recipientId}
+                  onChange={(e) => assign(e.target.value)}
+                >
+                  {signers.map((p, i) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name || "Signer " + (i + 1)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Field type
+                <select
+                  value={kind}
+                  onChange={(e) => choose(e.target.value as Kind)}
+                >
+                  {kinds.map((k) => (
+                    <option key={k} value={k}>
+                      {labels[k]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {kind === "text" && (
+                <label>
+                  Label
+                  <input
+                    placeholder="e.g. Job title"
+                    maxLength={60}
+                    value={label}
+                    onChange={(e) => caption(e.target.value)}
+                  />
+                </label>
+              )}
+              <label>
+                Repeat in this PDF
+                <select value={repeat} onChange={(e) => mode(e.target.value)}>
+                  <option value="one">Current page only</option>
+                  <option value="all">Every page</option>
+                  <option value="selected">Selected pages</option>
+                </select>
+              </label>
+              {repeat === "selected" && (
+                <input
+                  aria-label="Page numbers"
+                  value={range}
+                  onChange={(e) => pages(e.target.value)}
+                  placeholder="1, 3, 5"
+                />
+              )}
+              <p>
+                Click the PDF to place a required field. Drag to move it. Each
+                signer needs a signature or initials.
+              </p>
+              <div className="chips">
+                {Array.from(
+                  new Set(
+                    positions.map((f) => (f.fileIndex ?? 0) + ":" + f.page),
+                  ),
+                ).map((key) => {
+                  const [index, page] = key.split(":").map(Number);
+                  return (
+                    <button
+                      type="button"
+                      key={key}
+                      onClick={() => {
+                        setFile(index);
+                        setPage(page);
+                      }}
+                    >
+                      PDF {index + 1} · p{page}
+                    </button>
+                  );
+                })}
               </div>
               <hr />
               <label className="check">
@@ -742,16 +1026,16 @@ function Editor({
                   disabled={!emailReady}
                   onChange={(e) => byEmail(e.target.checked)}
                 />
-                Send invitation by email
+                Email invitations and final copies
               </label>
               <small>
-                {emailReady
-                  ? "Signing links expire in up to 30 days or when the PDF is deleted."
-                  : "Email is not configured. You can share a private link."}
+                {send
+                  ? "Signers and reviewers get invitations. Signers, receivers and opted-in reviewers get final links."
+                  : "Share each personal link manually, including final links for receivers."}
               </small>
               <button className="primary wide" disabled={busy}>
                 {busy ? <Spinner /> : send ? <Send /> : <Link2 />}
-                {send ? "Send invitation" : "Create signing link"}
+                {send ? "Send invitations" : "Create private links"}
               </button>
               <button
                 type="button"
@@ -777,7 +1061,9 @@ function Editor({
                 disabled={busy}
                 onClick={() =>
                   run(async () => {
-                    if (confirm("Permanently delete this draft and PDF?")) {
+                    if (
+                      confirm("Permanently delete this draft and all its PDFs?")
+                    ) {
                       await request("cancel", { id });
                       await close();
                     }
@@ -790,80 +1076,104 @@ function Editor({
             </form>
           ) : (
             <>
-              <h2>{waiting ? "Waiting for signature" : status(item)}</h2>
-              <p>
-                {item.name}
-                <br />
-                {item.email}
-              </p>
+              {complete ? (
+                <Summary doc={item} id={id} />
+              ) : (
+                <h2>{waiting ? "Waiting for signatures" : status(item)}</h2>
+              )}
               {waiting && (
                 <>
-                  <label>
-                    Private signing link
-                    <input
-                      readOnly
-                      value={url}
-                      onFocus={(e) => e.target.select()}
-                    />
-                  </label>
-                  <small>
-                    Anyone with this link can sign. Expires{" "}
-                    {time(item.expires!)}.
-                  </small>
-                  <button
-                    disabled={!url}
-                    className="primary wide"
-                    onClick={() =>
-                      run(async () => {
-                        await navigator.clipboard.writeText(url);
-                        notify("Signing link copied");
-                      })
-                    }
-                  >
-                    <Copy />
-                    Copy signing link
-                  </button>
-                  {emailReady && (
-                    <button
-                      disabled={busy}
-                      className="outline wide"
-                      onClick={() =>
-                        run(async () => {
-                          await request("send", { id });
-                          notify("Email sent");
-                          await reload();
-                        })
-                      }
-                    >
-                      <Mail />
-                      {item.delivery ? "Send reminder" : "Email invitation"}
-                    </button>
-                  )}
-                  <button
-                    disabled={busy}
-                    className="danger wide"
-                    onClick={() =>
-                      run(async () => {
-                        if (confirm("Revoke this signing link permanently?")) {
-                          await request("cancel", { id });
-                          await reload();
-                        }
-                      })
-                    }
-                  >
-                    Revoke link
+                  <p>
+                    Links expire {time(item.expires!)}. Share each link only
+                    with the person named.
+                  </p>
+                  <button className="text" onClick={() => run(reload)}>
+                    Refresh status
                   </button>
                 </>
               )}
-              {item.state === "completed" && (
-                <button className="primary wide" onClick={() => download()}>
-                  <Download />
-                  Download signed PDF
+              {initial.map((p) => (
+                <div className="party" key={p.id}>
+                  <strong>{p.name}</strong> · {p.role}
+                  <small>{p.email}</small>
+                  <small>
+                    {p.signedAt
+                      ? "Signed " + time(p.signedAt)
+                      : p.role === "receiver" && !complete
+                        ? "Waiting for completion"
+                        : p.viewedAt
+                          ? "Opened"
+                          : p.sentAt
+                            ? "Invitation sent"
+                            : ""}
+                    {p.copyAt ? " · Final copy sent" : ""}
+                  </small>
+                  {urls[p.id] && (
+                    <div className="chips">
+                      <button
+                        onClick={() =>
+                          run(async () => {
+                            await navigator.clipboard.writeText(urls[p.id]);
+                            notify("Private link copied for " + p.name);
+                          })
+                        }
+                      >
+                        <Copy />
+                        Copy link
+                      </button>
+                      {emailReady && (complete ? !p.copyAt : !p.signedAt) && (
+                        <button
+                          disabled={busy}
+                          onClick={() =>
+                            run(async () => {
+                              if (
+                                !confirm(
+                                  "Send a private link to " + p.email + "?",
+                                )
+                              )
+                                return;
+                              await request("send", {
+                                id,
+                                recipientId: item.participants
+                                  ? p.id
+                                  : undefined,
+                              });
+                              await reload();
+                              notify("Email submitted");
+                            })
+                          }
+                        >
+                          <Mail />
+                          {complete
+                            ? "Email final copy"
+                            : p.sentAt
+                              ? "Remind"
+                              : "Email"}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+              {waiting && (
+                <button
+                  className="danger wide"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      if (confirm("Revoke all links permanently?")) {
+                        await request("cancel", { id });
+                        await reload();
+                      }
+                    })
+                  }
+                >
+                  Revoke all links
                 </button>
               )}
-              <button className="outline wide" onClick={() => download(true)}>
+              <button className="outline wide" onClick={download}>
                 <Download />
-                Download original
+                Download current original
               </button>
               <hr />
               {item.deleteAt && (

@@ -1,7 +1,13 @@
 import type { NextConfig } from "next";
 const config: NextConfig = {
   poweredByHeader: false,
+  outputFileTracingIncludes: {
+    "/api/*": [
+      "./node_modules/@fontsource-variable/noto-sans-sc/files/noto-sans-sc-*-wght-normal.woff2",
+    ],
+  },
   serverExternalPackages: [
+    "fontkit",
     "@libpdf/core",
     "pdf-lib",
     "@modelcontextprotocol/sdk",

@@ -1,6 +1,6 @@
 # SignKit
 
-> A private PDF signing workspace with a remote MCP server and a CLI for local file transfers. One sender prepares a request for one recipient. Only the recipient signs.
+> A private PDF signing workspace with a remote MCP server and a CLI for local file transfers. Prepare separate PDFs in one envelope for parallel signers, optional read-only reviewers and final-copy receivers. Only signers sign.
 
 ## Connect
 
@@ -14,6 +14,6 @@
 
 - Check storage bytes, pending reservations, quota and retention with get_usage. Export documents before deleteAt.
 - Inspect with list_documents and get_document. Times are Unix milliseconds.
-- Draft with create_upload, create_draft and prepare_draft. Maximum 20 MB, 200 pages and 40 signature fields.
+- Draft with create_upload, create_draft and prepare_draft. Use create_draft_from_files with client-provided attachments or upload_in_browser for a 15-minute private handoff. Up to five PDFs, 20 MB combined, 200 pages per PDF, 20 participants and 200 fields.
 - After sender approval use request_signature, signing_link, send_reminder and revoke_request as needed. Signing links are private bearer credentials.
-- Retrieve completed documents with download_signed_pdf. Verify their SHA-256 digest before archiving.
+- Inspect events with get_audit_log. Retrieve completed documents with download_signed_pdf. Verify their SHA-256 digest before archiving.

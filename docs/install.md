@@ -46,7 +46,7 @@ Ask the operator for your private SignKit TXT. Check that its SIGNKIT_URL matche
 
 豆包工作桌面端可在「插件 · 技能 → 添加 → 新建自定义连接器」填写上面的地址，添加自定义请求头 Authorization，值为 Bearer 加空格和自己的密钥。保存后让它“只调用 SignKit 的 get_usage 查询用量”。其他版本请先确认有自定义 MCP 和请求头设置。不要把密钥发到对话里。
 
-Switch models within the connected client as usual. Each separate desktop app needs its own connection. Clients limited to built-in connectors or OAuth cannot use a bearer key directly. Connecting MCP does not grant filesystem access. Local PDF upload and download require binary HTTP support or a client that can run the CLI below.
+Switch models within the connected client as usual. Each separate desktop app needs its own connection. Clients limited to built-in connectors or OAuth cannot use a bearer key directly. Connecting MCP does not grant filesystem access. Use create_draft_from_files for chat attachments when your client supplies file handles. If an upload is inaccessible, use upload_in_browser for a private link. Direct local file transfer requires binary HTTP support or the CLI below.
 
 ## Desktop clients with local MCP commands (stdio)
 

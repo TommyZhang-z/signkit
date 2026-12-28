@@ -108,3 +108,79 @@ export const testDelivery = internalAction({
     return { accepted: Boolean(id) };
   },
 });
+
+import type { ActionCtx } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { partyToken } from "../lib/party-token";
+async function sendParty(
+  ctx: ActionCtx,
+  id: Id<"documents">,
+  party: string,
+  copy: boolean,
+  tenant?: string,
+): Promise<boolean> {
+  const args = { id, party, copy, tenant, automatic: !tenant };
+  const data = await ctx.runMutation(internal.documents.partyMail, args);
+  if (!data || !configured()) return false;
+  const p = data.person;
+  const privateUrl =
+    process.env.APP_URL +
+    "/sign#" +
+    (await partyToken(process.env.SIGNKIT_SERVICE_KEY!, id, data.hash, p.id));
+  const task = copy
+    ? "Download your signed copy"
+    : p.role === "reviewer"
+      ? "View the document (no approval needed)"
+      : "Review and sign";
+  const text =
+    "Hello " +
+    p.name +
+    ",\n\n" +
+    task +
+    " — " +
+    data.title +
+    "\n\n" +
+    privateUrl +
+    "\n\nPlease keep this link private. It expires on " +
+    new Date(data.expires).toUTCString() +
+    ".\n\nSignKit";
+  const accepted = await send(
+    p.email,
+    task + " — " + data.title,
+    text,
+    "party/" +
+      id +
+      "/" +
+      party +
+      "/" +
+      (copy ? "final" : "invite-" + (p.sentAt ?? 0)),
+  );
+  if (!accepted) return false;
+  await ctx.runMutation(internal.documents.partyMail, { ...args, sent: true });
+  return true;
+}
+export const participant = action({
+  args: {
+    key: v.string(),
+    tenant: v.string(),
+    id: v.id("documents"),
+    party: v.string(),
+    copy: v.boolean(),
+  },
+  handler: async (ctx, a): Promise<boolean> => {
+    authorize(a.key);
+    return sendParty(ctx, a.id, a.party, a.copy, a.tenant);
+  },
+});
+export const finalCopy = internalAction({
+  args: { id: v.id("documents"), party: v.string(), attempt: v.number() },
+  handler: async (ctx, a): Promise<void> => {
+    const ok = await sendParty(ctx, a.id, a.party, true).catch(() => false);
+    if (!ok && a.attempt < 3)
+      await ctx.scheduler.runAfter(
+        60000 * 4 ** a.attempt,
+        internal.mail.finalCopy,
+        { ...a, attempt: a.attempt + 1 },
+      );
+  },
+});

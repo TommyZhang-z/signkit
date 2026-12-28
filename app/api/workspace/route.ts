@@ -51,16 +51,24 @@ export async function POST(req: Request) {
         return b.json({ url: await b.uploadUrl(tenant) });
       case "create":
         return b.json({
-          id: await b.create(
-            tenant,
-            b.titleSchema.parse(a.title),
-            b.idSchema.parse(a.storageId),
-          ),
+          id: a.files
+            ? await b.createMany(tenant, a.title, a.files)
+            : await b.create(
+                tenant,
+                b.titleSchema.parse(a.title),
+                b.idSchema.parse(a.storageId),
+              ),
         });
       case "get":
         return b.json({ item: b.summary(await b.get(tenant, a.id)) });
       case "pdf":
-        return b.fileResponse(await b.get(tenant, a.id), a.original === true);
+        return await b.fileResponse(
+          await b.get(tenant, a.id),
+          a.original === true,
+          a.fileIndex,
+        );
+      case "download":
+        return await b.download(await b.get(tenant, a.id), a, true);
       case "save":
       case "invite": {
         const doc = await b.prepare(
@@ -69,6 +77,7 @@ export async function POST(req: Request) {
           a.details,
           a.op === "invite",
           z.number().parse(a.version),
+          a.send === true,
         );
         if (a.op === "invite" && a.send === true) {
           try {
@@ -80,9 +89,9 @@ export async function POST(req: Request) {
         return b.json({ ok: true });
       }
       case "link":
-        return b.json({ url: b.link(await b.get(tenant, a.id)) });
+        return b.json(await b.links(await b.get(tenant, a.id), a.recipientId));
       case "send":
-        await b.mail(await b.get(tenant, a.id));
+        await b.mail(await b.get(tenant, a.id), a.recipientId);
         return b.json({ ok: true });
       case "cancel":
         await b.cancel(tenant, a.id);

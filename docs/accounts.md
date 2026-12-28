@@ -22,7 +22,7 @@ Use `--quota-mib unlimited` for no account cap.
 
 Check usage with `signkit usage --json` or the MCP tool `get_usage`. Usage includes staged PDFs, originals and actual signature updates in bytes. An upload becomes the original without a copy.
 
-Each pending request reserves 1 MiB for its update. The reservation is released on completion, revocation or expiration. Changing a limit never deletes a file. Exceeding the limit blocks new allocations.
+Each pending signer reserves 1 MiB for incremental updates across the envelope. Their reservation is replaced with actual usage when they sign. Revocation and expiration release outstanding reservations. Changing a limit never deletes a file. Exceeding the limit blocks new allocations.
 
 See the [signing guide](workspace.md#retention-and-storage) for deletion deadlines and the [agent guide](agents.md) for client setup.
 

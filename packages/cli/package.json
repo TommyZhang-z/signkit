@@ -1,6 +1,6 @@
 {
   "name": "@signkit/cli",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "SignKit workspace CLI, skill installer and MCP setup",
   "type": "module",
   "bin": {

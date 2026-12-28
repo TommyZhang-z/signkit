@@ -1,6 +1,52 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+export const source = v.object({
+  name: v.string(),
+  hash: v.string(),
+  pages: v.number(),
+  bytes: v.number(),
+  signedHash: v.optional(v.string()),
+});
+export const attachment = v.object({
+  original: v.id("_storage"),
+  originalHash: v.string(),
+  pages: v.number(),
+  layers: v.optional(v.array(v.id("_storage"))),
+  partialHash: v.optional(v.string()),
+  signedHash: v.optional(v.string()),
+});
+export const person = v.object({
+  id: v.string(),
+  name: v.string(),
+  email: v.string(),
+  role: v.union(
+    v.literal("signer"),
+    v.literal("reviewer"),
+    v.literal("receiver"),
+  ),
+  receive: v.optional(v.boolean()),
+  signedAt: v.optional(v.number()),
+  viewedAt: v.optional(v.number()),
+  finalViewedAt: v.optional(v.number()),
+  sentAt: v.optional(v.number()),
+  copyAt: v.optional(v.number()),
+  lastAttempt: v.optional(v.number()),
+  attempts: v.optional(v.number()),
+});
 export const field = v.object({
+  fileIndex: v.optional(v.number()),
+  pages: v.optional(v.union(v.literal("all"), v.array(v.number()))),
+  recipientId: v.optional(v.string()),
+  type: v.optional(
+    v.union(
+      v.literal("signature"),
+      v.literal("name"),
+      v.literal("initials"),
+      v.literal("date"),
+      v.literal("text"),
+    ),
+  ),
+  label: v.optional(v.string()),
   page: v.number(),
   x: v.number(),
   y: v.number(),
@@ -8,6 +54,7 @@ export const field = v.object({
   h: v.number(),
 });
 export const details = {
+  participants: v.optional(v.array(person)),
   title: v.string(),
   name: v.string(),
   email: v.string(),
@@ -38,6 +85,9 @@ export default defineSchema({
     until: v.number(),
     file: v.optional(v.id("_storage")),
     claimed: v.boolean(),
+
+    browser: v.optional(v.boolean()),
+    parent: v.optional(v.string()),
     size: v.optional(v.number()),
   })
     .index("token", ["token"])
@@ -53,6 +103,11 @@ export default defineSchema({
     reserve: v.optional(v.number()),
     delta: v.optional(v.boolean()),
     ...details,
+    attachments: v.optional(v.array(attachment)),
+    sources: v.optional(v.array(source)),
+    layers: v.optional(v.array(v.id("_storage"))),
+    partialHash: v.optional(v.string()),
+    autoMail: v.optional(v.boolean()),
     original: v.id("_storage"),
     signed: v.optional(v.id("_storage")),
     pages: v.number(),
@@ -70,7 +125,16 @@ export default defineSchema({
     viewed: v.optional(v.number()),
     mailId: v.optional(v.string()),
     delivery: v.optional(v.string()),
-    audit: v.array(v.object({ at: v.number(), event: v.string() })),
+    audit: v.array(
+      v.object({
+        at: v.number(),
+        event: v.string(),
+        person: v.optional(v.string()),
+        role: v.optional(v.string()),
+        hashes: v.optional(v.array(v.string())),
+        hash: v.optional(v.string()),
+      }),
+    ),
   })
     .index("updated", ["updated"])
     .index("workspace", ["tenant", "updated"])

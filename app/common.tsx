@@ -1,13 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import {
-  ChevronLeft,
-  ChevronRight,
-  LoaderCircle,
-  PenLine,
-  X,
-} from "lucide-react";
-import type { Field } from "@/lib/model";
+import { ChevronLeft, ChevronRight, LoaderCircle, X } from "lucide-react";
+import { labels, pagesOf, type Person } from "@/lib/parties";
+import type { Field, Item } from "@/lib/model";
 import type { PDFDocumentProxy, PDFDocumentLoadingTask } from "pdfjs-dist";
 export function Brand() {
   return (
@@ -42,7 +37,9 @@ export async function request<T = Record<string, string>>(
         "Unable to complete the request.",
     );
   }
-  return op === "pdf" ? ((await res.blob()) as T) : await res.json();
+  return op === "pdf" || op === "download"
+    ? ((await res.blob()) as T)
+    : await res.json();
 }
 export function saveFile(blob: Blob, title: string) {
   const url = URL.createObjectURL(blob),
@@ -62,7 +59,23 @@ export function Reader({
   setPage,
   total,
   onReady,
+  fileIndex = 0,
+  sources,
+  setFileIndex,
+  defaults,
+  active,
+  values,
+  people,
+  focusField,
 }: {
+  fileIndex?: number;
+  sources?: Item["sources"];
+  setFileIndex?: (i: number) => void;
+  defaults?: Partial<Field>;
+  active?: number;
+  values?: string[];
+  people?: Person[];
+  focusField?: (index: number) => void;
   onReady?: (ready: boolean) => void;
   id?: string;
   token?: string;
@@ -84,7 +97,7 @@ export function Reader({
     async function load() {
       const [pdfjs, blob] = await Promise.all([
         import("pdfjs-dist"),
-        request<Blob>("pdf", { id, token }),
+        request<Blob>("pdf", { id, token, fileIndex }),
       ]);
       pdfjs.GlobalWorkerOptions.workerSrc = "/pdf/pdf.worker.min.mjs";
       if (disposed) return;
@@ -106,7 +119,7 @@ export function Reader({
       disposed = true;
       task?.destroy();
     };
-  }, [id, token]);
+  }, [id, token, fileIndex]);
   useEffect(() => {
     if (!pdf) return;
     let stop = false,
@@ -141,9 +154,33 @@ export function Reader({
       cancel();
     };
   }, [pdf, page, onReady]);
+  useEffect(() => {
+    if (ready === page && active !== undefined)
+      canvas.current?.parentElement
+        ?.querySelector(".currentField")
+        ?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [ready, page, active]);
   const clamp = (n: number, max: number) => Math.max(0, Math.min(n, max));
   return (
     <div className="reader">
+      {sources && sources.length > 1 && (
+        <div className="pdfChoice">
+          <select
+            aria-label="Current PDF"
+            value={fileIndex}
+            onChange={(e) => {
+              setFileIndex?.(Number(e.target.value));
+              setPage(1);
+            }}
+          >
+            {sources.map((s, i) => (
+              <option key={i} value={i}>
+                {i + 1} / {sources.length} · {s.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <div className="pager">
         <button
           aria-label="Previous page"
@@ -174,7 +211,7 @@ export function Reader({
         className={"paper " + (change ? "editing" : "")}
         style={{ display: ready === page ? "block" : "none" }}
         onClick={(e) => {
-          if (!change || fields.length >= 40 || e.target !== canvas.current)
+          if (!change || fields.length >= 200 || e.target !== canvas.current)
             return;
           const box = e.currentTarget.getBoundingClientRect(),
             w = 0.27,
@@ -186,6 +223,8 @@ export function Reader({
             ...fields,
             {
               page,
+              fileIndex,
+              ...defaults,
               w,
               h,
               x: clamp((e.clientX - box.left) / box.width - w / 2, 1 - w),
@@ -197,10 +236,18 @@ export function Reader({
         <canvas ref={canvas} />
         {fields.map(
           (f, i) =>
-            page === f.page && (
+            (f.fileIndex ?? 0) === fileIndex &&
+            pagesOf(f, total).includes(page) && (
               <div
                 key={i}
-                className="field"
+                className={"field" + (active === i ? " currentField" : "")}
+                title={[
+                  people?.find((p) => p.id === f.recipientId)?.name,
+                  f.label || labels[f.type ?? "signature"],
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                onClick={() => focusField?.(i)}
                 style={{
                   top: f.y * 100 + "%",
                   left: f.x * 100 + "%",
@@ -246,16 +293,25 @@ export function Reader({
                 }}
                 onLostPointerCapture={() => (drag.current = null)}
               >
-                {signature ? (
+                {signature && (!f.type || f.type === "signature") ? (
                   <img alt="Signature" src={signature} />
                 ) : (
                   <>
-                    <PenLine /> Signature
+                    <span>
+                      {values?.[i] ||
+                        [
+                          people?.find((p) => p.id === f.recipientId)?.name,
+                          f.label || labels[f.type ?? "signature"],
+                          f.pages ? "↻" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                    </span>
                   </>
                 )}
                 {change && (
                   <button
-                    aria-label="Remove signature field"
+                    aria-label="Remove field"
                     onClick={() => change(fields.filter((_, k) => i !== k))}
                   >
                     <X />

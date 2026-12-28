@@ -31,6 +31,7 @@ Commit the source archive with the version bump and add the version to the insta
 
 ## Checks
 
+- `npm run test:envelope` checks native attachment metadata, browser upload, concurrent signing, PDF rendering operations, ZIP, audit and role permissions using synthetic data in development.
 - `npm run test:cli` uses the local app to prepare, sign and retrieve a development PDF without email.
 - `npm test`, `npm run typecheck` and `npm run build` cover validation, placement, PDF stamping, sync script behavior and compilation.
 - With a running local server, `npm run check` checks login, access control, PDF assets and MCP. `node --env-file=.env.production.local scripts/check.mjs` checks production without creating documents or sending email.

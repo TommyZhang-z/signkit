@@ -21,11 +21,11 @@ const help = [
   "signkit login [--credentials FILE.txt] | logout",
   "signkit doctor | usage | list | status [ID]",
   "signkit create-account NAME --quota-mib NUMBER|unlimited --out FILE.txt --confirm (owner only)",
-  "signkit upload FILE [--title TITLE]",
+  "signkit upload FILE [--attach FILE ...] [--title TITLE]",
   "signkit prepare FILE --name NAME --to EMAIL --field page,x,y,w,h [--field ...]",
   "signkit send ID --version UPDATED --confirm [--link-only]",
   "signkit remind ID --confirm | revoke ID --confirm | link ID --confirm",
-  "signkit download ID --out FILE",
+  "signkit download ID --out FILE [--file INDEX] [--audit | --audit-only]",
   "Use --json for machine output and --url ORIGIN for a trusted SignKit instance.",
   "Setup requires no key. Use signkit login before first use. Never pass keys as arguments.",
 ].join("\n");
@@ -34,6 +34,10 @@ const str = { type: "string" },
 const options = {
   url: str,
   credentials: str,
+  attach: { ...str, multiple: true },
+  file: str,
+  audit: flag,
+  "audit-only": flag,
   "quota-mib": str,
   client: str,
   title: str,
@@ -232,8 +236,26 @@ async function connect(origin, key) {
       check(!result.error, result.error);
       return result;
     },
-    async download(id, out) {
-      const { url, sha256 } = await this.call("download_signed_pdf", { id });
+    async download(id, out, flags) {
+      const {
+        url,
+        sha256: single,
+        files,
+      } = await this.call("download_signed_pdf", { id });
+      const index = flags.file == null ? undefined : Number(flags.file);
+      const only = !!flags["audit-only"],
+        audit = only || !!flags.audit;
+      check(
+        index === undefined ||
+          (!only && Number.isInteger(index) && files?.[index]),
+        "Use a zero-based PDF index.",
+      );
+      const zip =
+        !only && (audit || (index === undefined && files?.length > 1));
+      check(
+        !zip || /\.zip$/i.test(out),
+        "Multiple files require a .zip destination.",
+      );
       check(url === origin + "/api/download", "Unexpected download origin.");
       const res = await fetch(url, {
         method: "POST",
@@ -241,16 +263,29 @@ async function connect(origin, key) {
           "Content-Type": "application/json",
           Authorization: headers.Authorization,
         },
-        body: JSON.stringify({ id }),
+        body: JSON.stringify({
+          id,
+          fileIndex: index,
+          indices: only ? [] : undefined,
+          audit,
+        }),
         redirect: "error",
         signal: AbortSignal.timeout(300000),
       });
       check(
         res.ok &&
-          res.headers.get("content-type")?.startsWith("application/pdf"),
+          res.headers
+            .get("content-type")
+            ?.startsWith(zip ? "application/zip" : "application/pdf"),
         "Download failed.",
       );
       const pdf = Buffer.from(await res.arrayBuffer());
+      const sha256 =
+        zip || only
+          ? res.headers.get("X-SignKit-SHA256")
+          : index === undefined
+            ? single
+            : files[index].signedHash;
       check(
         createHash("sha256").update(pdf).digest("hex") === sha256,
         "Signed PDF checksum mismatch.",
@@ -294,33 +329,45 @@ async function create(client, path, values, prepare) {
     );
   const title = (values.title ?? basename(path).replace(/\.pdf$/i, "")).trim();
   check(title && title.length <= 160, "Provide a title of 1–160 characters.");
-  const info = await stat(path);
-  check(
-    info.isFile() && info.size <= 20 * 1024 ** 2,
-    "Choose a PDF of at most 20 MB.",
-  );
-  const bytes = await readFile(path);
-  check(bytes.subarray(0, 5).toString() === "%PDF-", "Choose a PDF.");
-  const { url } = await client.call("create_upload");
-  const target = new URL(url);
-  check(
-    target.protocol === "https:" ||
-      ["localhost", "127.0.0.1", "[::1]"].includes(target.hostname),
-    "Insecure upload target.",
-  );
-  const res = await fetch(target, {
-    method: "POST",
-    redirect: "error",
-    body: bytes,
-    headers: { "Content-Type": "application/pdf" },
-    signal: AbortSignal.timeout(300000),
+  const paths = [path, ...(values.attach ?? [])];
+  check(paths.length <= 5, "Choose at most five PDFs.");
+  const files = [];
+  let total = 0;
+  for (const path of paths) {
+    const info = await stat(path);
+    total += info.size;
+    check(
+      info.isFile() && total <= 20 * 1024 ** 2,
+      "Choose a PDF of at most 20 MB.",
+    );
+    const bytes = await readFile(path);
+    check(bytes.subarray(0, 5).toString() === "%PDF-", "Choose a PDF.");
+    const { url } = await client.call("create_upload");
+    const target = new URL(url);
+    check(
+      target.protocol === "https:" ||
+        ["localhost", "127.0.0.1", "[::1]"].includes(target.hostname),
+      "Insecure upload target.",
+    );
+    const res = await fetch(target, {
+      method: "POST",
+      redirect: "error",
+      body: bytes,
+      headers: { "Content-Type": "application/pdf" },
+      signal: AbortSignal.timeout(300000),
+    });
+    check(
+      res.ok,
+      res.status === 413 ? "Storage quota exceeded." : "Upload failed.",
+    );
+    const { storageId } = await res.json();
+    files.push({ name: basename(path).slice(0, 160), storageId });
+  }
+  const doc = await client.call("create_draft", {
+    title,
+    files,
+    ...(files.length === 1 ? { storageId: files[0].storageId } : {}),
   });
-  check(
-    res.ok,
-    res.status === 413 ? "Storage quota exceeded." : "Upload failed.",
-  );
-  const { storageId } = await res.json();
-  const doc = await client.call("create_draft", { title, storageId });
   if (!prepare) return doc;
   try {
     return await client.call("prepare_draft", {
@@ -355,13 +402,13 @@ async function run() {
     "create-account": ["quota-mib", "out", "confirm"],
     list: [],
     status: [],
-    upload: ["title"],
+    upload: ["title", "attach"],
     prepare: ["title", "field", "to", "name"],
     send: ["confirm", "link-only", "version"],
     link: ["confirm"],
     remind: ["confirm"],
     revoke: ["confirm"],
-    download: ["out"],
+    download: ["out", "file", "audit", "audit-only"],
   };
   check(Object.hasOwn(args, command), "Unknown command. See signkit --help.");
   check(
@@ -474,7 +521,7 @@ async function run() {
     case "upload":
       return create(c, arg, v, command === "prepare");
     case "download":
-      return c.download(arg, v.out);
+      return c.download(arg, v.out, v);
     case "send": {
       const r = await c.call("request_signature", {
         id: arg,

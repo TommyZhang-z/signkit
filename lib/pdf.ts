@@ -2,6 +2,8 @@ import { PDFDocument, degrees } from "pdf-lib";
 import { PDF } from "@libpdf/core";
 import type { Field } from "./model";
 import sharp from "sharp";
+import { ordered } from "./parties";
+import { textImage } from "./text-image";
 import { createHash } from "node:crypto";
 export class Problem extends Error {}
 export const hash = (bytes: Uint8Array) =>
@@ -44,9 +46,9 @@ export function placement(
           : [left, bottom];
   return { x: x + dx, y: y + dy, width, height, rotate: degrees(rotation) };
 }
-export async function stamp(bytes: Buffer, fields: Field[], signature: string) {
+async function signatureImage(signature: string) {
   const raw = Buffer.from(signature, "base64");
-  if (raw.readUInt32BE(0) !== 0x89504e47)
+  if (raw.length < 8 || raw.readUInt32BE(0) !== 0x89504e47)
     throw new Problem("Invalid signature.");
   const input = sharp(raw, { limitInputPixels: 1500000 });
   const { data, info } = await input
@@ -67,9 +69,26 @@ export async function stamp(bytes: Buffer, fields: Field[], signature: string) {
     })
     .png()
     .toBuffer();
+  return png;
+}
+export async function stamp(
+  bytes: Buffer,
+  fields: Field[],
+  signature: string,
+  values: string[] = [],
+) {
   const pdf = await incremental(bytes);
-  const image = pdf.embedPng(png);
-  for (const field of fields) {
+  const images = new Map<string, ReturnType<typeof pdf.embedPng>>();
+  for (const field of ordered(fields, (await inspect(bytes)).getPageCount())) {
+    const sign = !field.type || field.type === "signature";
+    const value = sign ? "" : values[field.index];
+    let image = images.get(value);
+    if (!image) {
+      image = pdf.embedPng(
+        sign ? await signatureImage(signature) : await textImage(value),
+      );
+      images.set(value, image);
+    }
     const page = pdf.getPage(field.page - 1);
     if (!page) throw new Problem("Invalid page.");
     const pos = placement(

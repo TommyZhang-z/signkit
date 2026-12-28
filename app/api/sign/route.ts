@@ -1,3 +1,4 @@
+import { receives } from "@/lib/parties";
 import * as b from "@/lib/backend";
 export const maxDuration = 60;
 export async function POST(req: Request) {
@@ -10,10 +11,18 @@ export async function POST(req: Request) {
       case "view":
         return b.json(await b.view(doc));
       case "pdf":
-        return await b.fileResponse(doc);
+      case "download":
+        if (
+          doc.doc.state === "completed" &&
+          doc.person &&
+          !receives(doc.person)
+        )
+          return b.json({ error: "Summary access only." }, 403);
+        return a.op === "pdf"
+          ? await b.fileResponse(doc.doc, false, a.fileIndex)
+          : await b.download(doc.doc, a);
       case "sign":
-        await b.sign(doc, a);
-        return b.json({ ok: true });
+        return b.json(await b.sign(doc, a));
       default:
         return b.json({}, 400);
     }
