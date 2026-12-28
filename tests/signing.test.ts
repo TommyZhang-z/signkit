@@ -75,3 +75,28 @@ test("key check fails closed", () => {
   assert.equal(matches("X", "Y"), false);
   assert.ok(matches("X", "X"));
 });
+
+test("incremental updates preserve every original byte even on rotated pages", async () => {
+  const pdf = await PDFDocument.create();
+  const { degrees } = await import("pdf-lib");
+  for (const rotation of [0, 90, 180, 270])
+    pdf.addPage([600, 800]).setRotation(degrees(rotation));
+  const input = Buffer.from(await pdf.save());
+  const signature = (
+    await sharp({
+      create: { width: 120, height: 30, channels: 4, background: "navy" },
+    })
+      .png()
+      .toBuffer()
+  ).toString("base64");
+  const output = await stamp(
+    input,
+    [1, 2, 3, 4].map((page) => ({ ...field, page })),
+    signature,
+  );
+  assert.ok(output.subarray(0, input.length).equals(input));
+  assert.ok(
+    output.length > input.length && output.length - input.length < 50000,
+  );
+  assert.equal((await inspect(output)).getPageCount(), 4);
+});

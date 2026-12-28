@@ -148,7 +148,7 @@ async function connect(origin) {
         },
         body: JSON.stringify({ id }),
         redirect: "error",
-        signal: AbortSignal.timeout(65000),
+        signal: AbortSignal.timeout(300000),
       });
       check(
         res.ok &&
@@ -218,7 +218,7 @@ async function create(client, path, values, prepare) {
     redirect: "error",
     body: bytes,
     headers: { "Content-Type": "application/pdf" },
-    signal: AbortSignal.timeout(65000),
+    signal: AbortSignal.timeout(300000),
   });
   check(
     res.ok,

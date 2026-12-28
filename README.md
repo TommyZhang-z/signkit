@@ -16,7 +16,7 @@ Docker Compose starts the app and a private Convex backend. Use the owner key sa
 
 The owner signs in on the web. In **Settings** create an isolated account, choose unlimited storage or a fixed MiB limit and send the one-time TXT export privately. Each `sk_` key grants access to one account via MCP and CLI. Keys are stored as hashes with a display suffix. There is no public registration. The owner can issue multiple keys per account, suspend the account, change its quota or revoke keys.
 
-An operator's trusted local agent can provision an account using the CLI. This command requires a private environment containing APP_URL and SIGNKIT_OWNER_KEY. Keep owner credentials separate from agents using the signing tools. Pick a new output path outside the repository. The command never prints the key.
+An operator's trusted local agent can provision an account using the CLI. This command requires a private environment containing APP_URL and SIGNKIT_OWNER_KEY. Keep owner credentials separate from agents using the signing tools. Pick a new output path outside the repository. The command never prints the key. For Docker replace `.env.signkit` with `.env.docker`.
 
 ```sh
 node --env-file=.env.signkit packages/cli/signkit.mjs create-account "Example" --quota-mib 100 --out ~/signkit-example.txt --confirm
