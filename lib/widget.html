@@ -23,8 +23,7 @@
         sans-serif;
     }
     header,
-    nav,
-    .actions {
+    nav {
       display: flex;
       align-items: center;
       gap: 8px;
@@ -54,8 +53,7 @@
       font-weight: 550;
     }
     button,
-    select,
-    input {
+    select {
       border: 1px solid var(--line);
       border-radius: 9px;
       padding: 9px 12px;
@@ -79,17 +77,6 @@
     button:disabled {
       opacity: 0.48;
       cursor: default;
-    }
-    #pick {
-      padding: 22px 0;
-    }
-    h2 {
-      margin: 0;
-      font-size: 21px;
-      letter-spacing: -0.6px;
-    }
-    p {
-      margin: 5px 0 16px;
     }
     nav {
       margin: 10px 0;
@@ -170,21 +157,6 @@
   <header>
     <strong><i>∿</i> SignKit</strong><small>Private draft · No email</small>
   </header>
-  <main id="pick" hidden>
-    <h2>Choose documents to sign</h2>
-    <p>Up to 5 PDFs, 20 MiB total. Files stay in selection order.</p>
-    <div class="actions">
-      <button id="library" class="primary">ChatGPT Library</button
-      ><button id="device">Choose from device</button>
-    </div>
-    <input
-      type="file"
-      id="input"
-      multiple
-      accept=".pdf,application/pdf"
-      hidden
-    />
-  </main>
   <main id="review" hidden>
     <nav>
       <select id="files" aria-label="Document"></select
@@ -269,79 +241,27 @@
       rpc("ui/update-model-context", {
         content: [{ type: "text", text }],
       }).catch(() => {});
-      window.openai
-        ?.setWidgetState?.({ id: doc._id, version: doc.updated })
-        ?.catch?.(() => {});
     }
     function perform(action) {
       return async () => {
         if (busy) return;
         busy = true;
-        $("pick").inert = $("review").inert = true;
+        $("review").inert = true;
         try {
           await action();
         } catch (e) {
           tell(e.message || "Action failed. Please try again.", true);
         } finally {
           busy = false;
-          $("pick").inert = $("review").inert = false;
+          $("review").inert = false;
         }
       };
     }
-    async function importSelected(items, device) {
-      if (!items?.length) return tell("No documents selected.");
-      if (
-        items.length > 5 ||
-        items.some(
-          (f) =>
-            (f.mimeType || f.type) &&
-            (f.mimeType || f.type) !== "application/pdf",
-        ) ||
-        items.reduce((n, f) => n + (f.size || 0), 0) > 20971520
-      )
-        throw Error("Select up to five PDFs, 20 MiB total.");
-      const api = window.openai;
-      if (!api?.getFileDownloadUrl || (device && !api.uploadFile))
-        throw Error("This client does not support in-chat file access.");
-      tell("Preparing private draft…");
-      const files = [];
-      for (const f of items) {
-        const { fileId } = device ? await api.uploadFile(f) : f;
-        if (!fileId) throw Error("No file reference. Select the file again.");
-        const { downloadUrl } = await api.getFileDownloadUrl({ fileId });
-        if (!downloadUrl)
-          throw Error("No download authorization. Select the file again.");
-        files.push({
-          file_id: fileId,
-          download_url: downloadUrl,
-          file_name: f.fileName || f.name || "Document.pdf",
-          mime_type: "application/pdf",
-        });
-      }
-      const title =
-        files[0].file_name
-          .replace(/\.pdf$/i, "")
-          .slice(0, 160)
-          .trim() || "Documents";
-      const draft = await call("create_draft_from_files", { title, files });
-      if (!draft._id) throw Error("No draft returned. Check the connection.");
-      await openDraft(draft);
-    }
-    $("library").onclick = perform(async () =>
-      importSelected(await window.openai.selectFiles(), false),
-    );
-    $("device").onclick = () => $("input").click();
-    $("input").onchange = perform(async () => {
-      const files = [...$("input").files];
-      $("input").value = "";
-      await importSelected(files, true);
-    });
     async function openDraft(d) {
       if (d.state !== "draft")
         throw Error("Only private drafts can be edited.");
       doc = d;
       context();
-      $("pick").hidden = true;
       $("review").hidden = false;
       $("files").replaceChildren(
         ...(doc.sources || [doc]).map(
@@ -503,26 +423,13 @@
       draw();
     });
     const start = (state) => {
-      if (started || !state?.mode) return;
+      if (started || state?.mode !== "review" || !state.id) return;
       started = true;
       fi = state.fileIndex ?? 0;
       page = state.page ?? 1;
-      if (!state.id && window.openai?.widgetState?.id)
-        state = { ...state, id: window.openai.widgetState.id };
-      if (state.id)
-        return perform(async () =>
-          openDraft(await call("get_document", { id: state.id })),
-        )();
-      $("pick").hidden = false;
-      $("library").hidden =
-        !window.openai?.selectFiles || !window.openai?.getFileDownloadUrl;
-      $("device").disabled =
-        !window.openai?.uploadFile || !window.openai?.getFileDownloadUrl;
-      tell(
-        $("library").hidden && $("device").disabled
-          ? "In-chat selection is unavailable in this client. Attach PDFs to a message."
-          : "",
-      );
+      return perform(async () =>
+        openDraft(await call("get_document", { id: state.id })),
+      )();
     };
     addEventListener("message", (e) => {
       if (e.source !== parent || e.data?.jsonrpc !== "2.0") return;

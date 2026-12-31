@@ -4,7 +4,7 @@
 
 ## Proposed first release
 
-Register the remote MCP service with the intended ChatGPT workspace and verify plugin authentication, event eligibility and user approval in a test workspace. A local CLI login does not authorize a cloud subscription. Follow the [OpenAI MCP Events guide](https://developers.openai.com/plugins/build/mcp-events) and verify the live protocol before shipping.
+Register the remote MCP service with the intended ChatGPT workspace and verify MCP authentication, event eligibility and user approval in a test workspace. A local CLI login does not authorize a cloud subscription. Follow the [OpenAI MCP Events guide](https://developers.openai.com/plugins/build/mcp-events) and verify the live protocol before shipping.
 
 Advertise `capabilities.events` only when the methods are available. Start with `envelope.viewed`, `recipient.signed`, `envelope.completed`, `envelope.revoked` and `envelope.expired`. Distinguish email acceptance from actual delivery. Leave decline and reminder events out until those states exist.
 

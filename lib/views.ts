@@ -4,13 +4,13 @@ import { join } from "node:path";
 import { z } from "zod";
 import * as b from "./backend";
 
-const uri = "ui://signkit/draft-v1.html";
+const uri = "ui://signkit/draft-v2.html";
 const mimeType = "text/html;profile=mcp-app";
 export function registerViews(m: McpServer, account: string | null) {
   m.registerResource(
     "SignKit",
     uri,
-    { mimeType, description: "Select PDFs or review draft fields in chat." },
+    { mimeType, description: "Review and edit existing draft fields in chat." },
     async () => ({
       contents: [
         {
@@ -31,9 +31,9 @@ export function registerViews(m: McpServer, account: string | null) {
     "show_signkit",
     {
       description:
-        "Show the SignKit in-chat PDF picker (no id) or interactive draft field editor (with id). Pass a one-based page and zero-based fileIndex to open a specific page. Never sends invitations.",
+        "Open the field editor for an existing SignKit draft by ID. Pass a one-based page and zero-based fileIndex to open a specific page. Never sends invitations.",
       inputSchema: {
-        id: b.idSchema.optional(),
+        id: b.idSchema,
         page: z.number().int().min(1).max(200).optional(),
         fileIndex: z.number().int().min(0).max(4).optional(),
       },
@@ -50,15 +50,13 @@ export function registerViews(m: McpServer, account: string | null) {
           isError: true,
           content: [{ type: "text", text: "Authentication required." }],
         };
-      const state = { mode: args.id ? "review" : "import", ...args };
+      const state = { mode: "review", ...args };
       return {
         structuredContent: state,
         content: [
           {
             type: "text",
-            text: args.id
-              ? "Review the draft in SignKit. Refresh get_document after edits."
-              : "Select PDFs inside SignKit. No invitation will be sent.",
+            text: "Review the draft in SignKit. Refresh get_document after edits.",
           },
         ],
       };

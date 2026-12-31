@@ -19,7 +19,7 @@ For desktop clients with local MCP commands only, use the **stdio** example at y
 
 ## Upload from chat and inspect pages
 
-Use `create_draft_from_files` when the client supplies file handles. If the reference is missing or expires, use `show_signkit` in a compatible chat to select PDFs from the library or device. Pass a draft ID to the same tool to inspect pages and adjust draft fields. See [ChatGPT and Dot](chatgpt.md).
+Use `create_draft_from_files` when the client supplies file handles. If a reference is missing or import fails, report the failure and stop. Pass an existing draft ID to `show_signkit` to inspect pages and adjust draft fields. See [ChatGPT and Dot](chatgpt.md).
 
 Use `create_upload_session` only when the sender explicitly requests a browser link. The older `upload_in_browser` name still works. Share the link privately. Each link lasts 15 minutes and is bound to the issuing account and agent credential. Only use the same key to check or cancel the session.
 

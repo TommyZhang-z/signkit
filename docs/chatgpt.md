@@ -1,19 +1,19 @@
 # ChatGPT and Dot
 
-The private plugin in [packages/signkit](../packages/signkit) uses the remote MCP server. It contains no keys. For a different deployment, update the endpoint and homepage before packaging. Zip the single `signkit` directory. Configure the workspace bearer key privately in the host's connection settings.
+Connect the remote MCP server at `https://<your-host>/api/mcp` in a client that supports Bearer authentication. Configure the workspace key privately in the connection settings. See the [connection guide](agents.md).
 
 ## In-chat workflow
 
-1. In a chat with the plugin enabled, call `get_usage` to check the connection.
+1. In a connected chat, call `get_usage` to check the connection.
 2. Attach a non-sensitive test PDF and ask SignKit to create a private draft and preview page 1 without sending. The host needs to pass `file_id` and `download_url` through [file parameters](https://developers.openai.com/plugins/reference). Local paths do not grant the remote server access. The tool accepts up to five PDFs and 20 MiB combined.
-3. If the host does not hand off attachments, ask to open the SignKit picker. `show_signkit` without arguments offers the host library where available, or device selection through the host file API. An unsupported client can still use the desktop bridge. Browser transfer links require a separate explicit request.
+3. If the host supplies no reference or the download fails, report the failing step and stop. Keep temporary download URLs private.
 4. Use `get_document_preview` to inspect original pages as JPEG images. Open `show_signkit` with `id`, `fileIndex` (zero-based) and `page` (one-based) to review fields. Drag a field to move it or drag its corner to resize. Changes to a repeated field affect every linked page. Saving checks the draft version and preserves recipients. Reopen the draft if a concurrent edit wins. Sending is a separate confirmed action.
 
 Attachment downloads accept HTTPS on openai.com, chatgpt.com and oaiusercontent.com and their subdomains. Redirects, credentials and non-public destinations are rejected. Reselect expired files. Avoid logging temporary URLs.
 
 ## Dot subscriptions
 
-After installing or rescanning the plugin, use a cloud chat or Dot with [MCP Events](https://developers.openai.com/plugins/build/mcp-events) enabled. For example, ask “Notify me when all signers complete this envelope. Do not send or forward any files.” The host manages subscriptions and renewals. Installing the plugin does not start a monitor.
+After connecting or refreshing the remote MCP server, use a cloud chat or Dot with [MCP Events](https://developers.openai.com/plugins/build/mcp-events) enabled. For example, ask “Notify me when all signers complete this envelope. Do not send or forward any files.” The host manages subscriptions and renewals. Installing the plugin does not start a monitor.
 
 The server advertises `events/list`, `events/subscribe` and `events/unsubscribe` over Streamable HTTP. Filter by `envelope_id` or omit it for the workspace. Payloads contain envelope ID and, where applicable, recipient ID. Retrieve current details with `get_document` before acting. No signing URLs, email addresses or PDF contents are included.
 

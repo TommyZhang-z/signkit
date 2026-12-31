@@ -20,7 +20,7 @@ export const nativeFiles = z
 
 export function fileTarget(input: string) {
   if (!URL.canParse(input))
-    throw new AttachmentUnavailable("invalid_url: Reselect the PDF.");
+    throw new AttachmentUnavailable("invalid_url: Could not retrieve the native attachment.");
   const url = new URL(input);
   const host = url.hostname;
   if (
@@ -70,7 +70,7 @@ async function readFile(input: string, remaining: number, deadline: number) {
             new AttachmentUnavailable(
               res.statusCode === 200
                 ? "size_limit: Maximum 20 MiB combined."
-                : "download_http_" + res.statusCode + ": Reselect the PDF.",
+                : "download_http_" + res.statusCode + ": Could not retrieve the native attachment.",
             ),
           );
           return;
@@ -104,13 +104,13 @@ export async function importFiles(
   const deadline = Date.now() + 30000;
   for (const [i, f] of files.entries()) {
     if (Date.now() >= deadline)
-      throw new AttachmentUnavailable("timeout: Reselect the PDF.");
+      throw new AttachmentUnavailable("timeout: Could not retrieve the native attachment.");
     const bytes = await readFile(f.download_url, remaining, deadline).catch(
       (e) => {
         if (e instanceof AttachmentUnavailable) throw e;
         throw new AttachmentUnavailable(
           (e?.code === "ABORT_ERR" ? "timeout" : "download_failed") +
-            ": Reselect the PDF inside chat.",
+            ": Could not retrieve the native attachment.",
         );
       },
     );
